@@ -67,6 +67,7 @@ INSTALLED_APPS = [
     'prufodis_usuarios',
     'rest_framework',
     'django_filters',
+    'corsheaders'
 ]
 
 REST_FRAMEWORK = {
@@ -85,6 +86,7 @@ REST_FRAMEWORK = {
 LOGIN_REDIRECT_URL = "/"
 
 MIDDLEWARE = [
+    'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -93,6 +95,11 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'django_cors_headers'
+]
+
+CORS_ALLOWED_ORIGINS = [
+    "https://evaluacion-programacion-apps.vercel.app/",  # Replace with your frontend URL
 ]
 
 SESSION_COOKIE_SECURE = ON_RENDER
