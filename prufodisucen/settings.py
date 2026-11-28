@@ -95,11 +95,10 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    'django_cors_headers'
 ]
 
 CORS_ALLOWED_ORIGINS = [
-    "https://evaluacion-programacion-apps.vercel.app/",  # Replace with your frontend URL
+    "https://evaluacion-programacion-apps.vercel.app",
 ]
 
 SESSION_COOKIE_SECURE = ON_RENDER
