@@ -31,11 +31,7 @@ if ON_RENDER and not SECRET_KEY:
 SECRET_KEY = SECRET_KEY or 'django-insecure-a7cny5p#ep48msu%apmg_q@b3=^b#eh^8dx#9qyyv@_u41e5i!'
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get("DJANGO_DEBUG", "false" if ON_RENDER else "true").lower() in {
-    "true",
-    "1",
-    "yes",
-}
+DEBUG = False
 
 ALLOWED_HOSTS = [
     host.strip()
