@@ -18,6 +18,12 @@ from prufodis_usuarios.permissions import (
 class RolViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, RolRequiredPermission]
     required_role = None
+    read_roles = (
+        Usuario.Rol.ADMINISTRADOR,
+        Usuario.Rol.PROFESOR,
+        Usuario.Rol.PSICOLOGO,
+        Usuario.Rol.CONSULTA,
+    )
 
 
 class ProfesorAsignaturaViewSet(RolViewSet):
@@ -80,6 +86,11 @@ class DocumentoEstudianteViewSet(RolViewSet):
     serializer_class = DocumentoEstudianteSerializer
     parser_classes = [MultiPartParser, FormParser]
     required_role = Usuario.Rol.PSICOLOGO
+    read_roles = (
+        Usuario.Rol.ADMINISTRADOR,
+        Usuario.Rol.PROFESOR,
+        Usuario.Rol.PSICOLOGO,
+    )
     filterset_fields = ("estudiante", "fechaSubida")
     search_fields = (
         "archivo",
@@ -136,6 +147,11 @@ class DocumentoAsignaturaViewSet(ProfesorAsignaturaViewSet):
     queryset = DocumentoAsignatura.objects.all()
     serializer_class = DocumentoAsignaturaSerializer
     parser_classes = [MultiPartParser, FormParser]
+    read_roles = (
+        Usuario.Rol.ADMINISTRADOR,
+        Usuario.Rol.PROFESOR,
+        Usuario.Rol.PSICOLOGO,
+    )
     filterset_fields = ("asignatura", "fechaSubida")
     search_fields = ("archivo", "asignatura__nombre")
 
@@ -180,7 +196,10 @@ class AsistenciaViewSet(ProfesorAsignaturaViewSet):
 
     def get_queryset(self):
         queryset = super().get_queryset()
-        if self.action == "list":
+        if (
+            self.action == "list"
+            and self.request.usuario_perfil.rol == Usuario.Rol.PROFESOR
+        ):
             return queryset.filter(asignatura_id__in=self.get_asignatura_ids())
         return queryset
 
@@ -210,7 +229,10 @@ class AsistenciaEstudianteViewSet(ProfesorAsignaturaViewSet):
 
     def get_queryset(self):
         queryset = super().get_queryset()
-        if self.action == "list":
+        if (
+            self.action == "list"
+            and self.request.usuario_perfil.rol == Usuario.Rol.PROFESOR
+        ):
             return queryset.filter(
                 asistencia__asignatura_id__in=self.get_asignatura_ids()
             )
@@ -279,7 +301,10 @@ class EvaluacionesViewSet(ProfesorAsignaturaViewSet):
 
     def get_queryset(self):
         queryset = super().get_queryset()
-        if self.action == "list":
+        if (
+            self.action == "list"
+            and self.request.usuario_perfil.rol == Usuario.Rol.PROFESOR
+        ):
             return queryset.filter(asignatura_id__in=self.get_asignatura_ids())
         return queryset
 

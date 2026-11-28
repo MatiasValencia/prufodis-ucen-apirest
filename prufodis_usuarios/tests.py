@@ -1,3 +1,5 @@
+import json
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -149,4 +151,124 @@ class UsuarioTests(TestCase):
         self.assertRegex(
             response.content.decode(),
             r'<select[^>]*name="perfil-0-asignaturas"[^>]*multiple',
+        )
+
+
+class SessionAuthApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient(enforce_csrf_checks=True)
+        csrf_response = self.client.get("/auth/csrf/")
+        self.csrf_token = csrf_response.json()["csrfToken"]
+        self.headers = {"HTTP_X_CSRFTOKEN": self.csrf_token}
+
+    def post_json(self, path, data):
+        return self.client.post(
+            path,
+            data=json.dumps(data),
+            content_type="application/json",
+            **self.headers,
+        )
+
+    def test_public_registration_creates_consulta_account_and_session(self):
+        response = self.post_json(
+            "/auth/register/",
+            {
+                "email": "consulta@example.com",
+                "password": "unrelated-strong-password-4!",
+                "firstName": "Ana",
+                "lastName": "Pérez",
+                "role": Usuario.Rol.ADMINISTRADOR,
+            },
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["role"], Usuario.Rol.CONSULTA)
+        self.assertEqual(response.json()["firstName"], "Ana")
+        user = get_user_model().objects.get(email="consulta@example.com")
+        self.assertTrue(user.check_password("unrelated-strong-password-4!"))
+        self.assertEqual(user.perfil.rol, Usuario.Rol.CONSULTA)
+        self.assertEqual(self.client.get("/auth/me/").status_code, 200)
+
+    def test_login_requires_csrf_and_authenticates_by_email(self):
+        user = get_user_model().objects.create_user(
+            username="random-username",
+            email="profesor@example.com",
+            password="test-password",
+        )
+        Usuario.objects.create(usuario=user, rol=Usuario.Rol.PROFESOR)
+
+        self.client.cookies.pop("csrftoken", None)
+        response = self.client.post(
+            "/auth/login/",
+            data=json.dumps({
+                "email": "profesor@example.com",
+                "password": "test-password",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 403)
+
+        csrf_response = self.client.get("/auth/csrf/")
+        self.csrf_token = csrf_response.json()["csrfToken"]
+        self.headers = {"HTTP_X_CSRFTOKEN": self.csrf_token}
+        response = self.post_json(
+            "/auth/login/",
+            {"email": "profesor@example.com", "password": "test-password"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["role"], Usuario.Rol.PROFESOR)
+        self.assertEqual(self.client.get("/auth/me/").status_code, 200)
+
+    def test_profile_update_requires_current_password_for_credentials(self):
+        user = get_user_model().objects.create_user(
+            username="user",
+            email="user@example.com",
+            password="current-password",
+        )
+        Usuario.objects.create(usuario=user, rol=Usuario.Rol.CONSULTA)
+        self.client.force_login(user)
+
+        response = self.post_json(
+            "/auth/profile/",
+            {
+                "email": "new@example.com",
+                "firstName": "New",
+                "lastName": "Name",
+                "currentPassword": "wrong-password",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.json()["detail"],
+            "La contraseña actual no es correcta.",
+        )
+
+        response = self.post_json(
+            "/auth/profile/",
+            {
+                "email": "new@example.com",
+                "firstName": "New",
+                "lastName": "Name",
+                "currentPassword": "current-password",
+                "newPassword": "another-strong-password-5!",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["email"], "new@example.com")
+        user.refresh_from_db()
+        self.assertTrue(user.check_password("another-strong-password-5!"))
+        self.assertEqual(self.client.get("/auth/me/").status_code, 200)
+
+    def test_consulta_role_can_read_but_cannot_write(self):
+        user = get_user_model().objects.create_user(
+            username="consulta",
+            password="test-password",
+        )
+        Usuario.objects.create(usuario=user, rol=Usuario.Rol.CONSULTA)
+        self.client.force_authenticate(user)
+
+        self.assertEqual(self.client.get("/estudiantes/").status_code, 200)
+        self.assertEqual(
+            self.client.post("/estudiantes/", {}, format="json").status_code,
+            403,
         )

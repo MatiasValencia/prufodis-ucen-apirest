@@ -22,7 +22,15 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from prufodis.views import *
 from prufodis_usuarios.forms import EmailAuthenticationForm
-from prufodis_usuarios.views import UsuarioViewSet
+from prufodis_usuarios.views import (
+    UsuarioViewSet,
+    csrf_token,
+    current_account,
+    logout_account,
+    register_account,
+    session_login,
+    update_account,
+)
 
 router = DefaultRouter()
 router
@@ -39,6 +47,12 @@ router.register('evaluaciones', EvaluacionesViewSet)
 
 urlpatterns = [
     path("", include(router.urls)),
+    path("auth/csrf/", csrf_token, name="auth-csrf"),
+    path("auth/login/", session_login, name="auth-login"),
+    path("auth/register/", register_account, name="auth-register"),
+    path("auth/me/", current_account, name="auth-current-account"),
+    path("auth/logout/", logout_account, name="auth-logout"),
+    path("auth/profile/", update_account, name="auth-update-account"),
     path("admin/", admin.site.urls),
     path(
         "api-auth/login/",

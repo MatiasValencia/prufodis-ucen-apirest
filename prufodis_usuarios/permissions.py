@@ -23,12 +23,13 @@ class RolRequiredPermission(BasePermission):
             raise PermissionDenied(PERMISSION_DENIED_MESSAGE)
 
         request.usuario_perfil = perfil
-        if rol_requerido is None or perfil.rol != rol_requerido:
-            if request.method in SAFE_METHODS:
-                return True
-            raise PermissionDenied(PERMISSION_DENIED_MESSAGE)
+        if rol_requerido is not None and perfil.rol == rol_requerido:
+            return True
 
-        return True
+        read_roles = getattr(view, "read_roles", ())
+        if request.method in SAFE_METHODS and perfil.rol in read_roles:
+            return True
+        raise PermissionDenied(PERMISSION_DENIED_MESSAGE)
 
     def has_object_permission(self, request, view, obj):
         if (

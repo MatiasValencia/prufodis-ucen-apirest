@@ -330,6 +330,44 @@ class RolPermissionsTests(TestCase):
                             )
                             self.assert_forbidden(response)
 
+    def test_consulta_can_read_frontend_resources_but_not_sensitive_resources(self):
+        client = self.client_for(Usuario.Rol.CONSULTA)
+
+        for path in (
+            "/estudiantes/",
+            "/asignaturas/",
+            "/asistencia/",
+            "/asistencia-estudiante/",
+            "/evaluaciones/",
+            "/tipo-competencias/",
+            "/competencias/",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(client.get(path).status_code, 200)
+
+        for path in (
+            "/documentos-estudiante/",
+            "/documentos-asignatura/",
+            "/usuarios/",
+        ):
+            with self.subTest(path=path):
+                self.assert_forbidden(client.get(path))
+
+        self.assert_forbidden(
+            client.post(
+                "/estudiantes/",
+                {
+                    "nombres": "Nueva",
+                    "primerApellido": "Persona",
+                    "segundoApellido": "Prueba",
+                    "rut": "11111111-1",
+                    "apoderado": "Responsable",
+                    "telefono": "911111111",
+                },
+                format="json",
+            )
+        )
+
     def test_professor_can_only_read_and_write_assigned_subject_records(self):
         cliente = self.client_for(Usuario.Rol.PROFESOR)
         asistencia_otra_asignatura = Asistencia.objects.create(
@@ -514,6 +552,12 @@ class RolPermissionsTests(TestCase):
         for rol in Usuario.Rol.values:
             with self.subTest(rol=rol):
                 client = self.client_for(rol)
+                if rol == Usuario.Rol.CONSULTA:
+                    self.assert_forbidden(client.get("/usuarios/"))
+                    self.assert_forbidden(
+                        client.post("/usuarios/", {}, format="json")
+                    )
+                    continue
                 self.assertEqual(client.get("/usuarios/").status_code, 200)
                 self.assert_forbidden(
                     client.post("/usuarios/", {}, format="json")
@@ -770,10 +814,11 @@ class EvaluacionesValidationTests(TestCase):
             porcentajeNotas=[30, 30, 40],
         )
 
-    def serializer(self, nota, asignatura=None):
+    def serializer(self, nota, asignatura=None, numero=1, estudiante=None):
         return EvaluacionesSerializer(data={
             "asignatura": (asignatura or self.asignatura).pk,
-            "estudiante": self.estudiante.pk,
+            "estudiante": (estudiante or self.estudiante).pk,
+            "numero": numero,
             "nota": nota,
         })
 
@@ -807,17 +852,17 @@ class EvaluacionesValidationTests(TestCase):
             ["La nota debe ser entre un 1.0 y un 7.0"],
         )
 
-    def test_assignment_note_count_is_the_maximum_number_of_evaluations(self):
-        for nota in ("4.0", "5.0", "6.0"):
-            serializer = self.serializer(nota)
+    def test_assignment_note_count_limits_each_student(self):
+        for numero, nota in enumerate(("4.0", "5.0", "6.0"), start=1):
+            serializer = self.serializer(nota, numero=numero)
             self.assertTrue(serializer.is_valid(), serializer.errors)
             serializer.save()
 
-        serializer = self.serializer("7.0")
+        serializer = self.serializer("7.0", numero=4)
         self.assertFalse(serializer.is_valid())
         self.assertEqual(
-            str(serializer.errors["asignatura"][0]),
-            "No se pueden agregar más notas",
+            str(serializer.errors["numero"][0]),
+            "El número de nota supera la cantidad configurada.",
         )
 
         otra_asignatura = Asignatura.objects.create(
@@ -829,34 +874,29 @@ class EvaluacionesValidationTests(TestCase):
         self.assertTrue(serializer.is_valid(), serializer.errors)
 
     def test_model_full_clean_rejects_excess_evaluations(self):
-        for nota in ("4.0", "5.0", "6.0"):
-            Evaluaciones.objects.create(
-                asignatura=self.asignatura,
-                estudiante=self.estudiante,
-                nota=nota,
-            )
-
         evaluacion = Evaluaciones(
             asignatura=self.asignatura,
             estudiante=self.estudiante,
+            numero=4,
             nota="7.0",
         )
         with self.assertRaises(ValidationError) as error:
             evaluacion.full_clean()
 
         self.assertEqual(
-            error.exception.message_dict["asignatura"],
-            ["No se pueden agregar más notas"],
+            error.exception.message_dict["numero"],
+            ["El número de nota supera la cantidad configurada."],
         )
 
     def test_editing_existing_evaluation_does_not_consume_another_slot(self):
         evaluacion = Evaluaciones.objects.create(
             asignatura=self.asignatura,
             estudiante=self.estudiante,
+            numero=1,
             nota="4.0",
         )
-        for nota in ("5.0", "6.0"):
-            serializer = self.serializer(nota)
+        for numero, nota in enumerate(("5.0", "6.0"), start=2):
+            serializer = self.serializer(nota, numero=numero)
             self.assertTrue(serializer.is_valid(), serializer.errors)
             serializer.save()
 
@@ -866,3 +906,33 @@ class EvaluacionesValidationTests(TestCase):
             partial=True,
         )
         self.assertTrue(serializer.is_valid(), serializer.errors)
+
+    def test_grade_positions_are_unique_per_student_not_per_subject(self):
+        for numero in (1, 2, 3):
+            serializer = self.serializer("5.0", numero=numero)
+            self.assertTrue(serializer.is_valid(), serializer.errors)
+            serializer.save()
+
+        other_student = Estudiante.objects.create(
+            nombres="Luis",
+            primerApellido="Soto",
+            segundoApellido="Díaz",
+            rut="12345678-9",
+            apoderado="Juan Soto",
+            telefono="912345679",
+        )
+        for numero in (1, 2, 3):
+            serializer = self.serializer(
+                "6.0",
+                numero=numero,
+                estudiante=other_student,
+            )
+            self.assertTrue(serializer.is_valid(), serializer.errors)
+            serializer.save()
+
+        duplicate = self.serializer("4.0", numero=2)
+        self.assertFalse(duplicate.is_valid())
+        self.assertIn(
+            "El alumno ya tiene una nota registrada en esa posición.",
+            str(duplicate.errors),
+        )

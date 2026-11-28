@@ -1,10 +1,13 @@
 from collections.abc import Mapping
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from rest_framework import serializers
 from .models import *
 
 class EstudianteSerializer(serializers.ModelSerializer):
+    fotografia = serializers.ImageField(required=False, allow_null=True)
+
     class Meta:
         model = Estudiante
         fields = '__all__'
@@ -25,6 +28,22 @@ class EstudianteSerializer(serializers.ModelSerializer):
                 "telefono",
             )
         }
+
+    def create(self, validated_data):
+        if validated_data.get("fotografia") is None:
+            validated_data.pop("fotografia")
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        clear_photo = validated_data.pop("fotografia", serializers.empty) is None
+        if clear_photo and instance.fotografia:
+            instance.fotografia.delete(save=False)
+
+        instance = super().update(instance, validated_data)
+        if clear_photo:
+            instance.fotografia = ""
+            instance.save(update_fields=["fotografia"])
+        return instance
 
 
 class DocumentoEstudianteSerializer(serializers.ModelSerializer):
@@ -73,6 +92,18 @@ class DocumentoAsignaturaSerializer(serializers.ModelSerializer):
         fields = "__all__"
 
 class AsistenciaSerializer(serializers.ModelSerializer):
+    class EstudianteAsistenciaInputSerializer(serializers.Serializer):
+        estudiante = serializers.PrimaryKeyRelatedField(
+            queryset=Estudiante.objects.all()
+        )
+        presente = serializers.BooleanField()
+
+    estudiantes = EstudianteAsistenciaInputSerializer(
+        many=True,
+        required=False,
+        write_only=True,
+    )
+
     horaInicio = serializers.TimeField(
         format="%I:%M %p",
         input_formats=["iso-8601", "%I:%M %p"],
@@ -99,7 +130,57 @@ class AsistenciaSerializer(serializers.ModelSerializer):
         except DjangoValidationError as error:
             raise serializers.ValidationError(error.message_dict) from error
 
+        asignatura = attrs.get("asignatura")
+        if asignatura is None and self.instance is not None:
+            asignatura = self.instance.asignatura
+        estudiantes = attrs.get("estudiantes", [])
+        if any(
+            asignatura is None
+            or not asignatura.estudiantes.filter(pk=item["estudiante"].pk).exists()
+            for item in estudiantes
+        ):
+            raise serializers.ValidationError({
+                "estudiantes": "Solo se puede marcar asistencia a alumnos de la asignatura."
+            })
+
         return attrs
+
+    def create(self, validated_data):
+        estudiantes = validated_data.pop("estudiantes", [])
+        with transaction.atomic():
+            asistencia = Asistencia.objects.create(**validated_data)
+            AsistenciaEstudiante.objects.bulk_create(
+                [
+                    AsistenciaEstudiante(
+                        asistencia=asistencia,
+                        estudiante=item["estudiante"],
+                        presente=item["presente"],
+                    )
+                    for item in estudiantes
+                ]
+            )
+        return asistencia
+
+    def update(self, instance, validated_data):
+        estudiantes = validated_data.pop("estudiantes", serializers.empty)
+        with transaction.atomic():
+            for field, value in validated_data.items():
+                setattr(instance, field, value)
+            instance.save()
+
+            if estudiantes is not serializers.empty:
+                AsistenciaEstudiante.objects.filter(asistencia=instance).delete()
+                AsistenciaEstudiante.objects.bulk_create(
+                    [
+                        AsistenciaEstudiante(
+                            asistencia=instance,
+                            estudiante=item["estudiante"],
+                            presente=item["presente"],
+                        )
+                        for item in estudiantes
+                    ]
+                )
+        return instance
 
 class AsistenciaEstudianteSerializer(serializers.ModelSerializer):
     class Meta:
@@ -123,7 +204,7 @@ class EvaluacionesSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         evaluacion = self.instance or Evaluaciones()
-        for campo in ("nota", "asignatura"):
+        for campo in ("nota", "asignatura", "estudiante", "numero"):
             if campo in attrs:
                 setattr(evaluacion, campo, attrs[campo])
 

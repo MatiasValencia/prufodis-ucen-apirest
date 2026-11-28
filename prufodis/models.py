@@ -237,10 +237,22 @@ class Competencia(models.Model):
 class Evaluaciones(models.Model):
     asignatura = models.ForeignKey(Asignatura, on_delete=models.CASCADE)
     estudiante = models.ForeignKey(Estudiante, on_delete=models.CASCADE)
+    numero = models.PositiveIntegerField(default=1)
     nota = models.DecimalField(max_digits=10, decimal_places=1)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["asignatura", "estudiante", "numero"],
+                name="unique_evaluation_grade_number",
+            )
+        ]
 
     def clean(self):
         super().clean()
+
+        if self.numero < 1:
+            raise ValidationError({"numero": "El número de nota debe ser mayor a 0."})
 
         if (
             self.nota is not None
@@ -253,21 +265,20 @@ class Evaluaciones(models.Model):
         if self.asignatura_id is None:
             return
 
-        asignatura_anterior_id = None
-        if not self._state.adding:
-            asignatura_anterior_id = (
-                type(self).objects.filter(pk=self.pk)
-                .values_list("asignatura_id", flat=True)
-                .first()
-            )
-
-        if asignatura_anterior_id == self.asignatura_id:
-            return
-
-        if (
-            type(self).objects.filter(asignatura_id=self.asignatura_id).count()
-            >= self.asignatura.cantidadNotas
-        ):
+        if self.numero > self.asignatura.cantidadNotas:
             raise ValidationError({
-                "asignatura": "No se pueden agregar más notas"
+                "numero": "El número de nota supera la cantidad configurada."
+            })
+
+        nota_existente = type(self).objects.filter(
+            asignatura_id=self.asignatura_id,
+            estudiante_id=self.estudiante_id,
+            numero=self.numero,
+        )
+        if not self._state.adding:
+            nota_existente = nota_existente.exclude(pk=self.pk)
+
+        if nota_existente.exists():
+            raise ValidationError({
+                "numero": "El alumno ya tiene una nota registrada en esa posición."
             })

@@ -79,6 +79,21 @@ Esto le mostrará un link donde usted podrá acceder haciendo clic en él, mient
 
 Para administrar los usuarios, al lado de la dirección IP en el navegador, escriba "/admin". En el login, inserte las credenciales del superusuario. Ahí podrá agregar los usuarios.
 
+### API para el frontend
+
+El frontend consume la API a través del proxy `/api/*` de Vercel. Las rutas de sesión son:
+
+| Método | Ruta | Uso |
+| --- | --- | --- |
+| `GET` | `/auth/csrf/` | Obtener el token CSRF antes de operaciones de escritura |
+| `POST` | `/auth/login/` | Iniciar sesión con correo y contraseña |
+| `POST` | `/auth/register/` | Crear cuenta pública con rol `consulta` |
+| `GET` | `/auth/me/` | Consultar la sesión y el rol actuales |
+| `POST` | `/auth/logout/` | Cerrar sesión |
+| `POST` | `/auth/profile/` | Actualizar nombre, correo o contraseña propia |
+
+Las operaciones de dominio existentes permanecen en `/estudiantes/`, `/asignaturas/`, `/asistencia/`, `/evaluaciones/` y `/competencias/`. La API usa sesiones Django y `SessionAuthentication`; las peticiones de escritura deben incluir el encabezado `X-CSRFToken`. Las cuentas registradas públicamente siempre reciben el rol sin permisos de escritura `consulta`; el usuario no puede enviar un rol privilegiado.
+
 ### Desplegar en Render usando MySQL externo
 
 El servicio web de Render no ejecuta un servidor MySQL local. Para conservar MySQL, crea una base de datos en un proveedor externo que permita conexiones TCP desde Render. Crea una base y un usuario dedicados para la aplicación (no uses el usuario administrador), y revisa si el proveedor requiere TLS o una lista de IPs permitidas. Si restringe las IPs de origen, consulta los rangos de salida del servicio en Render, en **Connect > Outbound**.
@@ -94,8 +109,11 @@ En **Render > servicio web > Environment**, configura:
 | `MYSQL_PASSWORD` | Contraseña de ese usuario |
 | `DJANGO_SECRET_KEY` | Secreto nuevo y aleatorio; usa **Generate** en Render |
 | `DJANGO_DEBUG` | `false` |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | Orígenes HTTPS de Vercel separados por comas |
 
 `RENDER_EXTERNAL_HOSTNAME` se agrega automáticamente a `ALLOWED_HOSTS`. Si usas un dominio propio, puedes agregarlo en `DJANGO_ALLOWED_HOSTS`, separado por comas. Si el proveedor entrega un certificado CA para TLS, guárdalo como archivo secreto en Render y establece `MYSQL_SSL_CA` con la ruta de ese archivo.
+
+Incluye el dominio de producción de Vercel (por ejemplo, `https://tu-app.vercel.app`) en `DJANGO_CSRF_TRUSTED_ORIGINS`. Para desarrollo local con el proxy de Vite, agrega también `http://localhost:5173`. No agregues rutas ni barras finales a esos orígenes.
 
 En la configuración del servicio, usa `pip install -r requirements.txt && python manage.py collectstatic --no-input` como **Build Command** y `python -m gunicorn prufodisucen.wsgi:application --bind 0.0.0.0:$PORT` como **Start Command**. Después del primer despliegue, ejecuta `python manage.py migrate` desde el Shell del servicio para crear las tablas. Para administrar usuarios, ejecuta también `python manage.py createsuperuser`.
 

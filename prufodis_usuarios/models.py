@@ -7,6 +7,7 @@ class Usuario(models.Model):
         ADMINISTRADOR = "administrador", "Administrador"
         PROFESOR = "profesor", "Profesor"
         PSICOLOGO = "psicologo", "Psicólogo"
+        CONSULTA = "consulta", "Consulta"
 
     usuario = models.OneToOneField(
         settings.AUTH_USER_MODEL,
