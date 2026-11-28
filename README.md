@@ -30,7 +30,7 @@ Si uno de ellos o todos funcionan, use esos comandos. Si no funciona, puede desc
 
 Luego, verifique que MySQL Community Server y MySQL Workbench estén instalados, de no ser así, puede instalarlos desde las páginas oficiales.
 
-**IMPORTANTE:** La versión de MySQL Server debe ser 8.4 o posterior, para que pueda funcionar con Django.
+**IMPORTANTE:** Django 6.0 requiere MySQL 8.0.11 o posterior. TiDB Cloud ofrece compatibilidad con el protocolo MySQL, pero su compatibilidad con las funciones concretas que usa la aplicación debe validarse contra el clúster.
 
 En MySQL Workbench, cree una nueva conexión llamada:
 ```
