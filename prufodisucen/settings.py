@@ -10,7 +10,11 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import os
 from pathlib import Path
+from typing import Any
+
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -20,12 +24,29 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-a7cny5p#ep48msu%apmg_q@b3=^b#eh^8dx#9qyyv@_u41e5i!'
+ON_RENDER = os.environ.get("RENDER") == "true"
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
+if ON_RENDER and not SECRET_KEY:
+    raise ImproperlyConfigured("Set DJANGO_SECRET_KEY in the Render environment.")
+SECRET_KEY = SECRET_KEY or 'django-insecure-a7cny5p#ep48msu%apmg_q@b3=^b#eh^8dx#9qyyv@_u41e5i!'
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.environ.get("DJANGO_DEBUG", "false" if ON_RENDER else "true").lower() in {
+    "true",
+    "1",
+    "yes",
+}
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",")
+    if host.strip()
+]
+render_hostname = os.environ.get("RENDER_EXTERNAL_HOSTNAME")
+if render_hostname and render_hostname not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(render_hostname)
+
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 
 # Application definition
@@ -60,6 +81,7 @@ LOGIN_REDIRECT_URL = "/"
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -91,14 +113,40 @@ WSGI_APPLICATION = 'prufodisucen.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.mysql",
-        "OPTIONS": {
-            "read_default_file": "prufodis/my.cnf",
-        },
+mysql_env_vars = ("MYSQL_HOST", "MYSQL_DATABASE", "MYSQL_USER", "MYSQL_PASSWORD")
+if ON_RENDER or any(os.environ.get(name) for name in mysql_env_vars):
+    missing_mysql_vars = [name for name in mysql_env_vars if not os.environ.get(name)]
+    if missing_mysql_vars:
+        raise ImproperlyConfigured(
+            "Set the following MySQL environment variables: "
+            + ", ".join(missing_mysql_vars)
+        )
+
+    mysql_options: dict[str, Any] = {"charset": "utf8mb4"}
+    mysql_ssl_ca = os.environ.get("MYSQL_SSL_CA")
+    if mysql_ssl_ca:
+        mysql_options["ssl"] = {"ca": mysql_ssl_ca}
+
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.mysql",
+            "NAME": os.environ["MYSQL_DATABASE"],
+            "USER": os.environ["MYSQL_USER"],
+            "PASSWORD": os.environ["MYSQL_PASSWORD"],
+            "HOST": os.environ["MYSQL_HOST"],
+            "PORT": os.environ.get("MYSQL_PORT", "3306"),
+            "OPTIONS": mysql_options,
+        }
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.mysql",
+            "OPTIONS": {
+                "read_default_file": "prufodis/my.cnf",
+            },
+        }
+    }
 
 
 # Password validation
@@ -136,6 +184,15 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"

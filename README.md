@@ -78,3 +78,25 @@ python3 manage.py runserver
 Esto le mostrará un link donde usted podrá acceder haciendo clic en él, mientras presiona Ctrl en su teclado. Usted deberá acceder a la interfaz de Django REST Framework.
 
 Para administrar los usuarios, al lado de la dirección IP en el navegador, escriba "/admin". En el login, inserte las credenciales del superusuario. Ahí podrá agregar los usuarios.
+
+### Desplegar en Render usando MySQL externo
+
+El servicio web de Render no ejecuta un servidor MySQL local. Para conservar MySQL, crea una base de datos en un proveedor externo que permita conexiones TCP desde Render. Crea una base y un usuario dedicados para la aplicación (no uses el usuario administrador), y revisa si el proveedor requiere TLS o una lista de IPs permitidas. Si restringe las IPs de origen, consulta los rangos de salida del servicio en Render, en **Connect > Outbound**.
+
+En **Render > servicio web > Environment**, configura:
+
+| Variable | Valor |
+| --- | --- |
+| `MYSQL_HOST` | Host de conexión indicado por el proveedor, sin `https://` |
+| `MYSQL_PORT` | Puerto MySQL indicado por el proveedor (normalmente `3306`) |
+| `MYSQL_DATABASE` | Nombre de la base de datos |
+| `MYSQL_USER` | Usuario dedicado para esta aplicación |
+| `MYSQL_PASSWORD` | Contraseña de ese usuario |
+| `DJANGO_SECRET_KEY` | Secreto nuevo y aleatorio; usa **Generate** en Render |
+| `DJANGO_DEBUG` | `false` |
+
+`RENDER_EXTERNAL_HOSTNAME` se agrega automáticamente a `ALLOWED_HOSTS`. Si usas un dominio propio, puedes agregarlo en `DJANGO_ALLOWED_HOSTS`, separado por comas. Si el proveedor entrega un certificado CA para TLS, guárdalo como archivo secreto en Render y establece `MYSQL_SSL_CA` con la ruta de ese archivo.
+
+En la configuración del servicio, usa `pip install -r requirements.txt && python manage.py collectstatic --no-input` como **Build Command** y `python -m gunicorn prufodisucen.wsgi:application --bind 0.0.0.0:$PORT` como **Start Command**. Después del primer despliegue, ejecuta `python manage.py migrate` desde el Shell del servicio para crear las tablas. Para administrar usuarios, ejecuta también `python manage.py createsuperuser`.
+
+No agregues las credenciales externas a `prufodis/my.cnf` ni al repositorio. La configuración actual de ese archivo se conserva para desarrollo local; en Render, la aplicación exige las variables MySQL y no intentará conectarse al socket local.
