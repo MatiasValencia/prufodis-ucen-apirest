@@ -87,12 +87,18 @@ El frontend consume la API a través del proxy `/api/*` de Vercel. Las rutas de 
 | --- | --- | --- |
 | `GET` | `/auth/csrf/` | Obtener el token CSRF antes de operaciones de escritura |
 | `POST` | `/auth/login/` | Iniciar sesión con correo y contraseña |
-| `POST` | `/auth/register/` | Crear cuenta pública con rol `consulta` |
+| `POST` | `/auth/register/` | Crear cuenta pública; la primera es administradora y las siguientes son `consulta` |
 | `GET` | `/auth/me/` | Consultar la sesión y el rol actuales |
 | `POST` | `/auth/logout/` | Cerrar sesión |
 | `POST` | `/auth/profile/` | Actualizar nombre, correo o contraseña propia |
+| `GET` | `/auth/users/` | Listar cuentas (solo administradores) |
+| `POST` | `/auth/users/` | Crear cuenta y perfil (solo administradores) |
+| `PATCH` | `/auth/users/<id>/` | Editar datos, rol o contraseña de otra cuenta |
+| `DELETE` | `/auth/users/<id>/` | Eliminar otra cuenta no-superusuario |
 
-Las operaciones de dominio existentes permanecen en `/estudiantes/`, `/asignaturas/`, `/asistencia/`, `/evaluaciones/` y `/competencias/`. La API usa sesiones Django y `SessionAuthentication`; las peticiones de escritura deben incluir el encabezado `X-CSRFToken`. Las cuentas registradas públicamente siempre reciben el rol sin permisos de escritura `consulta`; el usuario no puede enviar un rol privilegiado.
+Las operaciones de dominio existentes permanecen en `/estudiantes/`, `/asignaturas/`, `/asistencia/`, `/evaluaciones/` y `/competencias/`. La API usa sesiones Django y `SessionAuthentication`; las peticiones de escritura deben incluir el encabezado `X-CSRFToken`. El usuario no puede enviar su propio rol al registrarse.
+
+La primera cuenta creada cuando la base de datos aún está vacía recibe el rol `administrador`; los registros públicos posteriores reciben `consulta`. Los superusuarios existentes reciben un perfil `administrador` al iniciar sesión en el frontend si todavía no tenían perfil. El CRUD de `/auth/users/` solo admite administradores, actualiza tanto `auth.User` como su perfil `Usuario`, y no permite eliminar superusuarios ni editar/eliminar la cuenta de la sesión actual.
 
 ### Desplegar en Render usando MySQL externo
 

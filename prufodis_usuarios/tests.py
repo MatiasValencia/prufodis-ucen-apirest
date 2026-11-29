@@ -5,7 +5,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from prufodis.models import Asignatura
-from .forms import UsuarioInlineForm
+from .forms import AdminUserCreationForm, UsuarioInlineForm
 from .models import Usuario
 from .serializers import UsuarioSerializer
 
@@ -142,6 +142,7 @@ class UsuarioTests(TestCase):
         response = client.get("/admin/auth/user/add/")
 
         self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'name="email"')
         self.assertContains(response, "Rol")
         self.assertContains(response, "Asignaturas")
         self.assertContains(
@@ -152,6 +153,23 @@ class UsuarioTests(TestCase):
             response.content.decode(),
             r'<select[^>]*name="perfil-0-asignaturas"[^>]*multiple',
         )
+
+    def test_admin_account_form_requires_a_unique_email(self):
+        get_user_model().objects.create_user(
+            username="existing",
+            email="existing@example.com",
+            password="test-password",
+        )
+        form = AdminUserCreationForm(data={
+            "username": "new-user",
+            "email": "EXISTING@example.com",
+            "password1": "another-strong-password-5!",
+            "password2": "another-strong-password-5!",
+        })
+
+        self.assertTrue(form.fields["email"].required)
+        self.assertFalse(form.is_valid())
+        self.assertIn("email", form.errors)
 
 
 class SessionAuthApiTests(TestCase):
@@ -169,25 +187,156 @@ class SessionAuthApiTests(TestCase):
             **self.headers,
         )
 
-    def test_public_registration_creates_consulta_account_and_session(self):
+    def test_first_public_account_is_admin_and_subsequent_accounts_are_consulta(self):
         response = self.post_json(
             "/auth/register/",
             {
-                "email": "consulta@example.com",
+                "email": "admin@example.com",
                 "password": "unrelated-strong-password-4!",
                 "firstName": "Ana",
                 "lastName": "Pérez",
-                "role": Usuario.Rol.ADMINISTRADOR,
             },
         )
 
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json()["role"], Usuario.Rol.CONSULTA)
+        self.assertEqual(response.json()["role"], Usuario.Rol.ADMINISTRADOR)
         self.assertEqual(response.json()["firstName"], "Ana")
-        user = get_user_model().objects.get(email="consulta@example.com")
+        user = get_user_model().objects.get(email="admin@example.com")
         self.assertTrue(user.check_password("unrelated-strong-password-4!"))
-        self.assertEqual(user.perfil.rol, Usuario.Rol.CONSULTA)
+        self.assertEqual(user.perfil.rol, Usuario.Rol.ADMINISTRADOR)
         self.assertEqual(self.client.get("/auth/me/").status_code, 200)
+
+        self.csrf_token = self.client.get("/auth/csrf/").json()["csrfToken"]
+        self.headers = {"HTTP_X_CSRFTOKEN": self.csrf_token}
+        response = self.post_json(
+            "/auth/register/",
+            {
+                "email": "consulta@example.com",
+                "password": "another-strong-password-5!",
+            },
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["role"], Usuario.Rol.CONSULTA)
+        self.assertEqual(
+            get_user_model().objects.get(email="consulta@example.com").perfil.rol,
+            Usuario.Rol.CONSULTA,
+        )
+
+    def test_existing_superuser_can_sign_in_without_a_profile(self):
+        user = get_user_model().objects.create_superuser(
+            username="root",
+            email="root@example.com",
+            password="test-password",
+        )
+
+        response = self.post_json(
+            "/auth/login/",
+            {"email": "root@example.com", "password": "test-password"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["role"], Usuario.Rol.ADMINISTRADOR)
+        self.assertEqual(user.perfil.rol, Usuario.Rol.ADMINISTRADOR)
+
+    def test_administrator_can_create_update_and_delete_django_accounts(self):
+        admin = get_user_model().objects.create_superuser(
+            username="root",
+            email="root@example.com",
+            password="test-password",
+        )
+        Usuario.objects.create(usuario=admin, rol=Usuario.Rol.ADMINISTRADOR)
+        self.client.force_login(admin)
+
+        response = self.post_json(
+            "/auth/users/",
+            {
+                "email": "new@example.com",
+                "firstName": "New",
+                "lastName": "User",
+                "role": Usuario.Rol.CONSULTA,
+                "password": "another-strong-password-5!",
+            },
+        )
+        self.assertEqual(response.status_code, 201)
+        created_id = response.json()["id"]
+        created_user = get_user_model().objects.get(pk=created_id)
+        self.assertTrue(created_user.check_password("another-strong-password-5!"))
+        self.assertEqual(created_user.perfil.rol, Usuario.Rol.CONSULTA)
+
+        response = self.client.patch(
+            f"/auth/users/{created_id}/",
+            data=json.dumps({
+                "email": "updated@example.com",
+                "role": Usuario.Rol.PSICOLOGO,
+            }),
+            content_type="application/json",
+            **self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        created_user.refresh_from_db()
+        self.assertEqual(created_user.email, "updated@example.com")
+        self.assertEqual(created_user.perfil.rol, Usuario.Rol.PSICOLOGO)
+
+        response = self.client.delete(
+            f"/auth/users/{created_id}/",
+            **self.headers,
+        )
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(get_user_model().objects.filter(pk=created_id).exists())
+
+    def test_consulta_cannot_manage_accounts(self):
+        user = get_user_model().objects.create_user(
+            username="consulta",
+            password="test-password",
+        )
+        Usuario.objects.create(usuario=user, rol=Usuario.Rol.CONSULTA)
+        self.client.force_authenticate(user)
+
+        self.assertEqual(self.client.get("/auth/users/").status_code, 403)
+
+    def test_administrator_cannot_edit_or_delete_self_or_delete_superusers(self):
+        admin = get_user_model().objects.create_superuser(
+            username="root",
+            email="root@example.com",
+            password="test-password",
+        )
+        Usuario.objects.create(usuario=admin, rol=Usuario.Rol.ADMINISTRADOR)
+        other_superuser = get_user_model().objects.create_superuser(
+            username="other-root",
+            email="other-root@example.com",
+            password="test-password",
+        )
+        Usuario.objects.create(
+            usuario=other_superuser,
+            rol=Usuario.Rol.ADMINISTRADOR,
+        )
+        self.client.force_login(admin)
+
+        response = self.client.patch(
+            f"/auth/users/{admin.pk}/",
+            data=json.dumps({"firstName": "Changed"}),
+            content_type="application/json",
+            **self.headers,
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            self.client.delete(f"/auth/users/{admin.pk}/", **self.headers).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.delete(
+                f"/auth/users/{other_superuser.pk}/",
+                **self.headers,
+            ).status_code,
+            403,
+        )
+        response = self.client.patch(
+            f"/auth/users/{other_superuser.pk}/",
+            data=json.dumps({"firstName": "Changed"}),
+            content_type="application/json",
+            **self.headers,
+        )
+        self.assertEqual(response.status_code, 400)
 
     def test_login_requires_csrf_and_authenticates_by_email(self):
         user = get_user_model().objects.create_user(

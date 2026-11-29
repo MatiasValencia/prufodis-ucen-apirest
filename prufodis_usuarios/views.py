@@ -4,6 +4,7 @@ import uuid
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth import update_session_auth_hash
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
@@ -12,17 +13,18 @@ from django.middleware.csrf import get_token
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 from rest_framework import viewsets
+from rest_framework.exceptions import PermissionDenied
 
 from .models import Usuario
-from .permissions import RolRequiredPermission
-from .serializers import UsuarioSerializer
+from .permissions import RolRequiredPermission, get_user_profile
+from .serializers import ManagedUserSerializer, UsuarioSerializer
 
 
 User = get_user_model()
 
 
 def _profile_data(user):
-    profile = Usuario.objects.filter(usuario=user).first()
+    profile = get_user_profile(user)
     if profile is None:
         return None
 
@@ -138,6 +140,11 @@ def register_account(request):
 
     try:
         with transaction.atomic():
+            ContentType.objects.select_for_update().get(
+                app_label=User._meta.app_label,
+                model=User._meta.model_name,
+            )
+            first_account = not User.objects.exists()
             user = User.objects.create_user(
                 username=uuid.uuid4().hex,
                 email=email,
@@ -145,7 +152,12 @@ def register_account(request):
                 first_name=first_name,
                 last_name=last_name,
             )
-            Usuario.objects.create(usuario=user, rol=Usuario.Rol.CONSULTA)
+            role = (
+                Usuario.Rol.ADMINISTRADOR
+                if first_account
+                else Usuario.Rol.CONSULTA
+            )
+            Usuario.objects.create(usuario=user, rol=role)
     except IntegrityError:
         return JsonResponse({"detail": "No se pudo crear la cuenta."}, status=409)
 
@@ -265,3 +277,23 @@ class UsuarioViewSet(viewsets.ModelViewSet):
         "usuario__last_name",
         "rol",
     )
+
+
+class ManagedUserViewSet(viewsets.ModelViewSet):
+    queryset = User.objects.select_related("perfil").prefetch_related(
+        "perfil__asignaturas"
+    ).order_by("pk")
+    serializer_class = ManagedUserSerializer
+    permission_classes = [RolRequiredPermission]
+    required_role = Usuario.Rol.ADMINISTRADOR
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+
+    def destroy(self, request, *args, **kwargs):
+        user = self.get_object()
+        if user.pk == request.user.pk:
+            raise PermissionDenied("No puedes eliminar tu propia cuenta.")
+        if user.is_superuser:
+            raise PermissionDenied(
+                "Las cuentas superusuario solo se pueden eliminar desde Django Administration."
+            )
+        return super().destroy(request, *args, **kwargs)

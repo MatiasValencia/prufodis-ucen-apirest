@@ -1,6 +1,10 @@
 from django import forms
 from django.contrib.auth import authenticate, get_user_model
-from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.forms import (
+    AuthenticationForm,
+    UserChangeForm,
+    UserCreationForm,
+)
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
@@ -72,3 +76,30 @@ class EmailAuthenticationForm(AuthenticationForm):
             code="invalid_login",
             params={"username": _("email address")},
         )
+
+
+class RequiredUniqueEmailMixin:
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["email"].required = True
+
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip().lower()
+        users = UserModel._default_manager.filter(email__iexact=email)
+        if self.instance.pk:
+            users = users.exclude(pk=self.instance.pk)
+        if users.exists():
+            raise ValidationError("Este correo ya está asociado a otra cuenta.")
+        return email
+
+
+class AdminUserCreationForm(RequiredUniqueEmailMixin, UserCreationForm):
+    class Meta(UserCreationForm.Meta):
+        model = UserModel
+        fields = ("username", "email")
+
+
+class AdminUserChangeForm(RequiredUniqueEmailMixin, UserChangeForm):
+    class Meta(UserChangeForm.Meta):
+        model = UserModel
+        fields = "__all__"

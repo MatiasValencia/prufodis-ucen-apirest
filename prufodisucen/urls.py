@@ -27,6 +27,7 @@ from prufodis_usuarios.views import (
     csrf_token,
     current_account,
     logout_account,
+    ManagedUserViewSet,
     register_account,
     session_login,
     update_account,
@@ -35,6 +36,7 @@ from prufodis_usuarios.views import (
 router = DefaultRouter()
 router
 router.register('usuarios', UsuarioViewSet)
+router.register('auth/users', ManagedUserViewSet, basename='managed-user')
 router.register('estudiantes', EstudianteViewSet)
 router.register('documentos-estudiante', DocumentoEstudianteViewSet)
 router.register('asignaturas', AsignaturaViewSet)

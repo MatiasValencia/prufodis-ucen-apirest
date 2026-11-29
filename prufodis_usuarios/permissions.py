@@ -9,15 +9,23 @@ PERMISSION_DENIED_MESSAGE = (
 )
 
 
+def get_user_profile(user):
+    profile = Usuario.objects.filter(usuario_id=user.pk).first()
+    if profile is None and user.is_superuser:
+        profile, _ = Usuario.objects.get_or_create(
+            usuario=user,
+            defaults={"rol": Usuario.Rol.ADMINISTRADOR},
+        )
+    return profile
+
+
 class RolRequiredPermission(BasePermission):
     def has_permission(self, request, view):
         if not request.user.is_authenticated:
             return False
 
         rol_requerido = getattr(view, "required_role", None)
-        perfil = Usuario.objects.filter(
-            usuario_id=request.user.pk
-        ).first()
+        perfil = get_user_profile(request.user)
 
         if perfil is None:
             raise PermissionDenied(PERMISSION_DENIED_MESSAGE)
