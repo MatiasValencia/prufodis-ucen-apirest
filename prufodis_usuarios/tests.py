@@ -1,7 +1,7 @@
 import json
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from prufodis.models import Asignatura
@@ -186,6 +186,95 @@ class SessionAuthApiTests(TestCase):
             content_type="application/json",
             **self.headers,
         )
+
+    @override_settings(
+        DJANGO_ADMIN_BOOTSTRAP_TOKEN="bootstrap-token-for-tests-that-is-at-least-32-chars"
+    )
+    def test_bootstrap_token_creates_first_superuser_and_profile(self):
+        get_user_model().objects.create_user(
+            username="existing-consulta",
+            email="consulta@example.com",
+            password="test-password",
+        )
+        Usuario.objects.create(
+            usuario=get_user_model().objects.get(username="existing-consulta"),
+            rol=Usuario.Rol.CONSULTA,
+        )
+        token = "bootstrap-token-for-tests-that-is-at-least-32-chars"
+
+        response = self.client.post(
+            "/auth/bootstrap-admin/",
+            data=json.dumps({
+                "email": "admin@example.com",
+                "password": "unrelated-strong-password-4!",
+                "firstName": "Admin",
+                "lastName": "User",
+            }),
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=self.csrf_token,
+            HTTP_X_ADMIN_BOOTSTRAP_TOKEN=token,
+        )
+
+        self.assertEqual(response.status_code, 201)
+        admin = get_user_model().objects.get(email="admin@example.com")
+        self.assertTrue(admin.is_superuser)
+        self.assertTrue(admin.is_staff)
+        self.assertTrue(admin.check_password("unrelated-strong-password-4!"))
+        self.assertEqual(admin.perfil.rol, Usuario.Rol.ADMINISTRADOR)
+
+        login_response = self.post_json(
+            "/auth/login/",
+            {
+                "email": "admin@example.com",
+                "password": "unrelated-strong-password-4!",
+            },
+        )
+        self.assertEqual(login_response.status_code, 200)
+
+    @override_settings(
+        DJANGO_ADMIN_BOOTSTRAP_TOKEN="bootstrap-token-for-tests-that-is-at-least-32-chars"
+    )
+    def test_bootstrap_token_cannot_create_another_superuser(self):
+        existing_admin = get_user_model().objects.create_superuser(
+            username="existing-admin",
+            email="existing-admin@example.com",
+            password="test-password",
+        )
+        Usuario.objects.create(
+            usuario=existing_admin,
+            rol=Usuario.Rol.ADMINISTRADOR,
+        )
+
+        response = self.client.post(
+            "/auth/bootstrap-admin/",
+            data=json.dumps({
+                "email": "new-admin@example.com",
+                "password": "unrelated-strong-password-4!",
+            }),
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=self.csrf_token,
+            HTTP_X_ADMIN_BOOTSTRAP_TOKEN=(
+                "bootstrap-token-for-tests-that-is-at-least-32-chars"
+            ),
+        )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(
+            get_user_model().objects.filter(email="new-admin@example.com").exists()
+        )
+
+    @override_settings(DJANGO_ADMIN_BOOTSTRAP_TOKEN="")
+    def test_bootstrap_route_is_hidden_without_temporary_token(self):
+        response = self.post_json(
+            "/auth/bootstrap-admin/",
+            {
+                "email": "admin@example.com",
+                "password": "unrelated-strong-password-4!",
+            },
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(get_user_model().objects.filter(is_superuser=True).exists())
 
     def test_first_public_account_is_admin_and_subsequent_accounts_are_consulta(self):
         response = self.post_json(

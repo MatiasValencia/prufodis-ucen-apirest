@@ -30,6 +30,11 @@ if ON_RENDER and not SECRET_KEY:
     raise ImproperlyConfigured("Set DJANGO_SECRET_KEY in the Render environment.")
 SECRET_KEY = SECRET_KEY or 'django-insecure-a7cny5p#ep48msu%apmg_q@b3=^b#eh^8dx#9qyyv@_u41e5i!'
 
+DJANGO_ADMIN_BOOTSTRAP_TOKEN = os.environ.get(
+    "DJANGO_ADMIN_BOOTSTRAP_TOKEN",
+    "",
+)
+
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = False
 

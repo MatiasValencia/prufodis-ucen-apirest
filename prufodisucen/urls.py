@@ -24,6 +24,7 @@ from prufodis.views import *
 from prufodis_usuarios.forms import EmailAuthenticationForm
 from prufodis_usuarios.views import (
     UsuarioViewSet,
+    bootstrap_admin,
     csrf_token,
     current_account,
     logout_account,
@@ -50,6 +51,7 @@ router.register('evaluaciones', EvaluacionesViewSet)
 urlpatterns = [
     path("", include(router.urls)),
     path("auth/csrf/", csrf_token, name="auth-csrf"),
+    path("auth/bootstrap-admin/", bootstrap_admin, name="auth-bootstrap-admin"),
     path("auth/login/", session_login, name="auth-login"),
     path("auth/register/", register_account, name="auth-register"),
     path("auth/me/", current_account, name="auth-current-account"),

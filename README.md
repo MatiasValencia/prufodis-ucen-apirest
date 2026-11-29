@@ -86,6 +86,7 @@ El frontend consume la API a través del proxy `/api/*` de Vercel. Las rutas de 
 | Método | Ruta | Uso |
 | --- | --- | --- |
 | `GET` | `/auth/csrf/` | Obtener el token CSRF antes de operaciones de escritura |
+| `POST` | `/auth/bootstrap-admin/` | Recuperación temporal del primer superusuario; requiere token secreto en Render |
 | `POST` | `/auth/login/` | Iniciar sesión con correo y contraseña |
 | `POST` | `/auth/register/` | Crear cuenta pública; la primera es administradora y las siguientes son `consulta` |
 | `GET` | `/auth/me/` | Consultar la sesión y el rol actuales |
@@ -99,6 +100,17 @@ El frontend consume la API a través del proxy `/api/*` de Vercel. Las rutas de 
 Las operaciones de dominio existentes permanecen en `/estudiantes/`, `/asignaturas/`, `/asistencia/`, `/evaluaciones/` y `/competencias/`. La API usa sesiones Django y `SessionAuthentication`; las peticiones de escritura deben incluir el encabezado `X-CSRFToken`. El usuario no puede enviar su propio rol al registrarse.
 
 La primera cuenta creada cuando la base de datos aún está vacía recibe el rol `administrador`; los registros públicos posteriores reciben `consulta`. Los superusuarios existentes reciben un perfil `administrador` al iniciar sesión en el frontend si todavía no tenían perfil. El CRUD de `/auth/users/` solo admite administradores, actualiza tanto `auth.User` como su perfil `Usuario`, y no permite eliminar superusuarios ni editar/eliminar la cuenta de la sesión actual.
+
+#### Recuperar un superusuario sin Render Shell
+
+Usa este procedimiento solo si una consulta a `auth_user` confirma que no existe ningún superusuario en la base de producción. Despliega primero este backend y configura el **Build Command** de Render como `pip install -r requirements.txt && python manage.py collectstatic --no-input`.
+
+1. En **Render > servicio web > Environment**, agrega `DJANGO_ADMIN_BOOTSTRAP_TOKEN` con un valor aleatorio de al menos 32 caracteres. Puedes generarlo localmente con `python -c "import secrets; print(secrets.token_urlsafe(48))"`. No lo compartas ni lo guardes en el repositorio.
+2. Desde una copia local del repositorio backend, ejecuta `python scripts/bootstrap_admin.py`. El script solicita el token, correo y contraseña sin mostrar el token ni la contraseña. `PRUFODIS_API_URL` puede usarse para apuntar a otra URL; por defecto usa el servicio de producción.
+3. Si responde que el superusuario fue creado, elimina `DJANGO_ADMIN_BOOTSTRAP_TOKEN` de Render y vuelve a desplegar. La ruta devuelve `404` si la variable no está configurada y rechaza la creación si ya existe un superusuario.
+4. Inicia sesión en el frontend con el correo y la contraseña que ingresaste.
+
+La ruta requiere CSRF, valida la contraseña con las reglas de Django, evita correos duplicados y crea el perfil con rol `administrador`. No habilites este mecanismo si no puedes quitar luego el token temporal.
 
 ### Desplegar en Render usando MySQL externo
 

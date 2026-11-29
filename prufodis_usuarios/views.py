@@ -1,6 +1,8 @@
 import json
+import secrets
 import uuid
 
+from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth import update_session_auth_hash
@@ -8,7 +10,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
-from django.http import JsonResponse
+from django.http import HttpResponseNotFound, JsonResponse
 from django.middleware.csrf import get_token
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
@@ -50,6 +52,100 @@ def _request_data(request):
 @ensure_csrf_cookie
 def csrf_token(request):
     return JsonResponse({"csrfToken": get_token(request)})
+
+
+@require_POST
+@csrf_protect
+def bootstrap_admin(request):
+    configured_token = settings.DJANGO_ADMIN_BOOTSTRAP_TOKEN
+    provided_token = request.headers.get("X-Admin-Bootstrap-Token", "")
+    if len(configured_token) < 32:
+        return HttpResponseNotFound()
+    if not provided_token or not secrets.compare_digest(
+        provided_token,
+        configured_token,
+    ):
+        return JsonResponse({"detail": "Token de recuperación no válido."}, status=403)
+
+    data = _request_data(request)
+    if data is None:
+        return JsonResponse({"detail": "El cuerpo debe ser un objeto JSON."}, status=400)
+
+    email = data.get("email")
+    password = data.get("password")
+    first_name = data.get("firstName", "")
+    last_name = data.get("lastName", "")
+    if (
+        not isinstance(email, str)
+        or not isinstance(password, str)
+        or not isinstance(first_name, str)
+        or not isinstance(last_name, str)
+    ):
+        return JsonResponse({"detail": "Los datos de la cuenta no son válidos."}, status=400)
+
+    email = email.strip().lower()
+    first_name = first_name.strip()
+    last_name = last_name.strip()
+    if len(first_name) > 150 or len(last_name) > 150:
+        return JsonResponse(
+            {"detail": "El nombre y apellido no pueden superar 150 caracteres."},
+            status=400,
+        )
+
+    username = uuid.uuid4().hex
+    candidate = User(
+        username=username,
+        email=email,
+        first_name=first_name,
+        last_name=last_name,
+    )
+    try:
+        validate_email(email)
+        validate_password(password, candidate)
+    except ValidationError as error:
+        return JsonResponse({"detail": " ".join(error.messages)}, status=400)
+
+    try:
+        with transaction.atomic():
+            ContentType.objects.select_for_update().get(
+                app_label=User._meta.app_label,
+                model=User._meta.model_name,
+            )
+            if User.objects.filter(is_superuser=True).exists():
+                return JsonResponse(
+                    {"detail": "Ya existe un superusuario; no se creó otra cuenta."},
+                    status=409,
+                )
+            if User.objects.filter(email__iexact=email).exists():
+                return JsonResponse(
+                    {"detail": "Ese correo ya está asociado a otra cuenta."},
+                    status=409,
+                )
+
+            user = User.objects.create_superuser(
+                username=username,
+                email=email,
+                password=password,
+                first_name=first_name,
+                last_name=last_name,
+            )
+            Usuario.objects.create(
+                usuario=user,
+                rol=Usuario.Rol.ADMINISTRADOR,
+            )
+    except IntegrityError:
+        return JsonResponse({"detail": "No se pudo crear el superusuario."}, status=409)
+
+    return JsonResponse(
+        {
+            "id": user.pk,
+            "email": user.email,
+            "firstName": user.first_name,
+            "lastName": user.last_name,
+            "role": Usuario.Rol.ADMINISTRADOR,
+        },
+        status=201,
+    )
 
 
 @require_POST
