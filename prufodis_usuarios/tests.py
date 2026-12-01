@@ -17,7 +17,13 @@ from .serializers import UsuarioSerializer
     },
 })
 class UsuarioTests(TestCase):
+    """
+    Agrupa las pruebas del perfil de usuario, sus roles y sus asignaturas.
+    """
     def setUp(self):
+        """
+        Prepara los datos iniciales necesarios para ejecutar cada prueba de la clase.
+        """
         self.asignatura = Asignatura.objects.create(
             nombre="Matemáticas",
             cantidadNotas=1,
@@ -25,6 +31,9 @@ class UsuarioTests(TestCase):
         )
 
     def test_usuario_guarda_rol_y_multiple_asignaturas_para_profesor(self):
+        """
+        Verifica el comportamiento de: usuario guarda rol y multiple asignaturas para profesor.
+        """
         otra_asignatura = Asignatura.objects.create(
             nombre="Historia",
             cantidadNotas=1,
@@ -50,6 +59,9 @@ class UsuarioTests(TestCase):
         self.assertTrue(user.check_password("test-password"))
 
     def test_profesor_debe_tener_al_menos_una_asignatura(self):
+        """
+        Verifica el comportamiento de: profesor debe tener al menos una asignatura.
+        """
         serializer = UsuarioSerializer(
             data={"rol": Usuario.Rol.PROFESOR, "asignaturas": []},
             partial=True,
@@ -59,6 +71,9 @@ class UsuarioTests(TestCase):
         self.assertIn("asignaturas", serializer.errors)
 
     def test_otros_roles_no_pueden_tener_asignaturas(self):
+        """
+        Verifica el comportamiento de: otros roles no pueden tener asignaturas.
+        """
         serializer = UsuarioSerializer(
             data={
                 "rol": Usuario.Rol.PSICOLOGO,
@@ -71,6 +86,9 @@ class UsuarioTests(TestCase):
         self.assertIn("asignaturas", serializer.errors)
 
     def test_admin_form_requires_and_saves_multiple_professor_subjects(self):
+        """
+        Verifica el comportamiento de: admin form requires and saves multiple professor subjects.
+        """
         user = get_user_model().objects.create_user(username="profesor")
         otra_asignatura = Asignatura.objects.create(
             nombre="Historia",
@@ -97,6 +115,9 @@ class UsuarioTests(TestCase):
         self.assertIn("asignaturas", form.errors)
 
     def test_api_root_requires_login(self):
+        """
+        Verifica el comportamiento de: api root requires login.
+        """
         client = APIClient()
         self.assertEqual(client.get("/").status_code, 403)
         login_page = client.get("/api-auth/login/")
@@ -136,6 +157,9 @@ class UsuarioTests(TestCase):
         )
 
     def test_admin_can_open_user_creation_form_with_role_and_assignment(self):
+        """
+        Verifica el comportamiento de: admin can open user creation form with role and assignment.
+        """
         admin = get_user_model().objects.create_superuser(
             username="administrador",
             password="test-password",
@@ -161,6 +185,9 @@ class UsuarioTests(TestCase):
         )
 
     def test_admin_account_form_requires_a_unique_email(self):
+        """
+        Verifica el comportamiento de: admin account form requires a unique email.
+        """
         get_user_model().objects.create_user(
             username="existing",
             email="existing@example.com",
@@ -179,13 +206,22 @@ class UsuarioTests(TestCase):
 
 
 class SessionAuthApiTests(TestCase):
+    """
+    Agrupa las pruebas de autenticacion, registro y administracion de cuentas.
+    """
     def setUp(self):
+        """
+        Prepara los datos iniciales necesarios para ejecutar cada prueba de la clase.
+        """
         self.client = APIClient(enforce_csrf_checks=True)
         csrf_response = self.client.get("/auth/csrf/")
         self.csrf_token = csrf_response.json()["csrfToken"]
         self.headers = {"HTTP_X_CSRFTOKEN": self.csrf_token}
 
     def post_json(self, path, data):
+        """
+        Envia una solicitud POST con datos JSON y los encabezados configurados.
+        """
         return self.client.post(
             path,
             data=json.dumps(data),
@@ -197,6 +233,9 @@ class SessionAuthApiTests(TestCase):
         DJANGO_ADMIN_BOOTSTRAP_TOKEN="bootstrap-token-for-tests-that-is-at-least-32-chars"
     )
     def test_bootstrap_token_creates_first_superuser_and_profile(self):
+        """
+        Verifica el comportamiento de: bootstrap token creates first superuser and profile.
+        """
         get_user_model().objects.create_user(
             username="existing-consulta",
             email="consulta@example.com",
@@ -241,6 +280,9 @@ class SessionAuthApiTests(TestCase):
         DJANGO_ADMIN_BOOTSTRAP_TOKEN="bootstrap-token-for-tests-that-is-at-least-32-chars"
     )
     def test_bootstrap_token_cannot_create_another_superuser(self):
+        """
+        Verifica el comportamiento de: bootstrap token cannot create another superuser.
+        """
         existing_admin = get_user_model().objects.create_superuser(
             username="existing-admin",
             email="existing-admin@example.com",
@@ -271,6 +313,9 @@ class SessionAuthApiTests(TestCase):
 
     @override_settings(DJANGO_ADMIN_BOOTSTRAP_TOKEN="")
     def test_bootstrap_route_is_hidden_without_temporary_token(self):
+        """
+        Verifica el comportamiento de: bootstrap route is hidden without temporary token.
+        """
         response = self.post_json(
             "/auth/bootstrap-admin/",
             {
@@ -283,6 +328,9 @@ class SessionAuthApiTests(TestCase):
         self.assertFalse(get_user_model().objects.filter(is_superuser=True).exists())
 
     def test_registration_rejects_malformed_duplicate_and_weak_credentials(self):
+        """
+        Verifica el comportamiento de: registration rejects malformed duplicate and weak credentials.
+        """
         response = self.client.post(
             "/auth/register/",
             data="{invalid json",
@@ -292,6 +340,7 @@ class SessionAuthApiTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(get_user_model().objects.count(), 0)
 
+        # Recorre los elementos definidos en el iterable.
         for data in (
             {"email": "not-an-email", "password": "unrelated-strong-password-4!"},
             {"email": "person@example.com", "password": "short"},
@@ -318,6 +367,9 @@ class SessionAuthApiTests(TestCase):
         self.assertEqual(get_user_model().objects.count(), 1)
 
     def test_login_reports_invalid_credentials_and_accounts_without_profile(self):
+        """
+        Verifica el comportamiento de: login reports invalid credentials and accounts without profile.
+        """
         response = self.post_json(
             "/auth/login/",
             {"email": "missing@example.com", "password": "test-password"},
@@ -344,6 +396,9 @@ class SessionAuthApiTests(TestCase):
         self.assertEqual(self.client.post("/auth/logout/", **self.headers).status_code, 200)
 
     def test_first_public_account_is_admin_and_subsequent_accounts_are_consulta(self):
+        """
+        Verifica el comportamiento de: first public account is admin and subsequent accounts are consulta.
+        """
         response = self.post_json(
             "/auth/register/",
             {
@@ -380,6 +435,9 @@ class SessionAuthApiTests(TestCase):
         )
 
     def test_existing_superuser_can_sign_in_without_a_profile(self):
+        """
+        Verifica el comportamiento de: existing superuser can sign in without a profile.
+        """
         user = get_user_model().objects.create_superuser(
             username="root",
             email="root@example.com",
@@ -396,6 +454,9 @@ class SessionAuthApiTests(TestCase):
         self.assertEqual(user.perfil.rol, Usuario.Rol.ADMINISTRADOR)
 
     def test_administrator_can_create_update_and_delete_django_accounts(self):
+        """
+        Verifica el comportamiento de: administrator can create update and delete django accounts.
+        """
         admin = get_user_model().objects.create_superuser(
             username="root",
             email="root@example.com",
@@ -442,6 +503,9 @@ class SessionAuthApiTests(TestCase):
         self.assertFalse(get_user_model().objects.filter(pk=created_id).exists())
 
     def test_consulta_cannot_manage_accounts(self):
+        """
+        Verifica el comportamiento de: consulta cannot manage accounts.
+        """
         user = get_user_model().objects.create_user(
             username="consulta",
             password="test-password",
@@ -452,6 +516,9 @@ class SessionAuthApiTests(TestCase):
         self.assertEqual(self.client.get("/auth/users/").status_code, 403)
 
     def test_administrator_cannot_edit_or_delete_self_or_delete_superusers(self):
+        """
+        Verifica el comportamiento de: administrator cannot edit or delete self or delete superusers.
+        """
         admin = get_user_model().objects.create_superuser(
             username="root",
             email="root@example.com",
@@ -496,6 +563,9 @@ class SessionAuthApiTests(TestCase):
         self.assertEqual(response.status_code, 400)
 
     def test_login_requires_csrf_and_authenticates_by_email(self):
+        """
+        Verifica el comportamiento de: login requires csrf and authenticates by email.
+        """
         user = get_user_model().objects.create_user(
             username="random-username",
             email="profesor@example.com",
@@ -526,6 +596,9 @@ class SessionAuthApiTests(TestCase):
         self.assertEqual(self.client.get("/auth/me/").status_code, 200)
 
     def test_profile_update_requires_current_password_for_credentials(self):
+        """
+        Verifica el comportamiento de: profile update requires current password for credentials.
+        """
         user = get_user_model().objects.create_user(
             username="user",
             email="user@example.com",
@@ -566,6 +639,9 @@ class SessionAuthApiTests(TestCase):
         self.assertEqual(self.client.get("/auth/me/").status_code, 200)
 
     def test_profile_update_rejects_duplicate_email_and_name_over_limit(self):
+        """
+        Verifica el comportamiento de: profile update rejects duplicate email and name over limit.
+        """
         user = get_user_model().objects.create_user(
             username="user",
             email="user@example.com",
@@ -604,6 +680,9 @@ class SessionAuthApiTests(TestCase):
         self.assertEqual(user.email, "user@example.com")
 
     def test_consulta_role_can_read_but_cannot_write(self):
+        """
+        Verifica el comportamiento de: consulta role can read but cannot write.
+        """
         user = get_user_model().objects.create_user(
             username="consulta",
             password="test-password",

@@ -29,7 +29,13 @@ from .serializers import (
 
 
 class EstudianteValidationTests(TestCase):
+    """
+    Agrupa las pruebas de validacion de los datos de estudiantes.
+    """
     def estudiante_data(self, **overrides):
+        """
+        Construye un conjunto base de datos valido para crear o serializar un estudiante.
+        """
         data = {
             "nombres": "Ana",
             "primerApellido": "Pérez",
@@ -42,6 +48,9 @@ class EstudianteValidationTests(TestCase):
         return data
 
     def test_required_fields_reject_missing_and_blank_values(self):
+        """
+        Verifica el comportamiento de: required fields reject missing and blank values.
+        """
         serializer = EstudianteSerializer(data={})
 
         self.assertFalse(serializer.is_valid())
@@ -53,6 +62,7 @@ class EstudianteValidationTests(TestCase):
             "apoderado",
             "telefono",
         })
+        # Recorre los elementos definidos en el iterable.
         for field_errors in serializer.errors.values():
             self.assertEqual(str(field_errors[0]), REQUIRED_FIELD_ERROR)
 
@@ -65,6 +75,10 @@ class EstudianteValidationTests(TestCase):
         )
 
     def test_rut_accepts_supported_formats_and_rejects_invalid_format(self):
+        """
+        Verifica el comportamiento de: rut accepts supported formats and rejects invalid format.
+        """
+        # Recorre los elementos definidos en el iterable.
         for rut in ("1234567-K", "12345678-9"):
             with self.subTest(rut=rut):
                 serializer = EstudianteSerializer(
@@ -79,12 +93,16 @@ class EstudianteValidationTests(TestCase):
         self.assertIn("Ingrese un RUT válido.", str(serializer.errors["rut"][0]))
 
     def test_phone_requires_nine_digits_and_preserves_leading_zero(self):
+        """
+        Verifica el comportamiento de: phone requires nine digits and preserves leading zero.
+        """
         serializer = EstudianteSerializer(
             data=self.estudiante_data(telefono="012345678")
         )
         self.assertTrue(serializer.is_valid(), serializer.errors)
         self.assertEqual(serializer.validated_data["telefono"], "012345678")
 
+        # Recorre los elementos definidos en el iterable.
         for telefono in ("12345678", "1234567890"):
             with self.subTest(telefono=telefono):
                 serializer = EstudianteSerializer(
@@ -97,6 +115,9 @@ class EstudianteValidationTests(TestCase):
                 )
 
     def test_model_full_clean_rejects_missing_required_fields(self):
+        """
+        Verifica el comportamiento de: model full clean rejects missing required fields.
+        """
         estudiante = Estudiante()
 
         with self.assertRaises(ValidationError) as error:
@@ -113,10 +134,14 @@ class EstudianteValidationTests(TestCase):
                 "telefono",
             },
         )
+        # Recorre los elementos definidos en el iterable.
         for field_errors in error.exception.message_dict.values():
             self.assertEqual(field_errors, [REQUIRED_FIELD_ERROR])
 
     def test_existing_rut_is_rejected(self):
+        """
+        Verifica el comportamiento de: existing rut is rejected.
+        """
         data = self.estudiante_data()
         Estudiante.objects.create(**data)
 
@@ -131,6 +156,9 @@ class EstudianteValidationTests(TestCase):
         )
 
     def test_existing_phone_is_rejected(self):
+        """
+        Verifica el comportamiento de: existing phone is rejected.
+        """
         data = self.estudiante_data()
         Estudiante.objects.create(**data)
 
@@ -146,7 +174,13 @@ class EstudianteValidationTests(TestCase):
 
 
 class DocumentoEstudianteTests(TestCase):
+    """
+    Agrupa las pruebas de carga y validacion de documentos asociados a estudiantes.
+    """
     def setUp(self):
+        """
+        Prepara los datos iniciales necesarios para ejecutar cada prueba de la clase.
+        """
         usuario = get_user_model().objects.create_user(
             username="psicologo",
             password="test-password",
@@ -165,6 +199,9 @@ class DocumentoEstudianteTests(TestCase):
         )
 
     def test_api_uploads_document_linked_to_student(self):
+        """
+        Verifica el comportamiento de: api uploads document linked to student.
+        """
         with tempfile.TemporaryDirectory() as media_root:
             with override_settings(MEDIA_ROOT=media_root):
                 response = self.client.post(
@@ -194,6 +231,9 @@ class DocumentoEstudianteTests(TestCase):
                 self.assertEqual([item["id"] for item in listado.data], [documento.pk])
 
     def test_serializer_rejects_unsupported_file_extensions(self):
+        """
+        Verifica el comportamiento de: serializer rejects unsupported file extensions.
+        """
         serializer = DocumentoEstudianteSerializer(
             data={
                 "estudiante": self.estudiante.pk,
@@ -212,7 +252,13 @@ class DocumentoEstudianteTests(TestCase):
     },
 })
 class RolPermissionsTests(TestCase):
+    """
+    Agrupa las pruebas de permisos y alcance segun el rol del usuario autenticado.
+    """
     def setUp(self):
+        """
+        Prepara los datos iniciales necesarios para ejecutar cada prueba de la clase.
+        """
         self.estudiante = Estudiante.objects.create(
             nombres="Ana",
             primerApellido="Pérez",
@@ -242,6 +288,7 @@ class RolPermissionsTests(TestCase):
         )
         self.otra_asignatura.estudiantes.add(self.otro_estudiante)
         self.perfiles = {}
+        # Recorre los elementos definidos en el iterable.
         for rol in Usuario.Rol.values:
             user = get_user_model().objects.create_user(
                 username=rol,
@@ -251,16 +298,23 @@ class RolPermissionsTests(TestCase):
                 usuario=user,
                 rol=rol,
             )
+            # Evalua si la condicion definida en esta instruccion se cumple.
             if rol == Usuario.Rol.PROFESOR:
                 perfil.asignaturas.add(self.asignatura)
             self.perfiles[rol] = perfil
 
     def client_for(self, rol):
+        """
+        Obtiene un cliente autenticado como el usuario que posee el rol solicitado.
+        """
         client = APIClient()
         client.force_authenticate(user=self.perfiles[rol].usuario)
         return client
 
     def assert_forbidden(self, response):
+        """
+        Comprueba que una respuesta corresponda a una denegacion de permisos.
+        """
         self.assertEqual(response.status_code, 403, response.data)
         self.assertEqual(
             response.data["detail"],
@@ -268,6 +322,9 @@ class RolPermissionsTests(TestCase):
         )
 
     def test_roles_can_read_all_resources_but_only_write_allowed_resources(self):
+        """
+        Verifica el comportamiento de: roles can read all resources but only write allowed resources.
+        """
         cases = (
             (
                 Usuario.Rol.ADMINISTRADOR,
@@ -319,14 +376,18 @@ class RolPermissionsTests(TestCase):
             ),
         )
 
+        # Recorre los elementos definidos en el iterable.
         for rol, permitidas, denegadas in cases:
             client = self.client_for(rol)
+            # Recorre los elementos definidos en el iterable.
             for path in permitidas:
                 with self.subTest(rol=rol, path=path):
                     self.assertEqual(client.get(path).status_code, 200)
+            # Recorre los elementos definidos en el iterable.
             for path in denegadas:
                 with self.subTest(rol=rol, path=path):
                     self.assertEqual(client.get(path).status_code, 200)
+                    # Recorre los elementos definidos en el iterable.
                     for method in ("post", "put", "patch", "delete"):
                         with self.subTest(method=method):
                             response = getattr(client, method)(
@@ -337,8 +398,12 @@ class RolPermissionsTests(TestCase):
                             self.assert_forbidden(response)
 
     def test_consulta_can_read_frontend_resources_but_not_sensitive_resources(self):
+        """
+        Verifica el comportamiento de: consulta can read frontend resources but not sensitive resources.
+        """
         client = self.client_for(Usuario.Rol.CONSULTA)
 
+        # Recorre los elementos definidos en el iterable.
         for path in (
             "/estudiantes/",
             "/asignaturas/",
@@ -351,6 +416,7 @@ class RolPermissionsTests(TestCase):
             with self.subTest(path=path):
                 self.assertEqual(client.get(path).status_code, 200)
 
+        # Recorre los elementos definidos en el iterable.
         for path in (
             "/documentos-estudiante/",
             "/documentos-asignatura/",
@@ -375,6 +441,9 @@ class RolPermissionsTests(TestCase):
         )
 
     def test_professor_can_only_read_and_write_assigned_subject_records(self):
+        """
+        Verifica el comportamiento de: professor can only read and write assigned subject records.
+        """
         cliente = self.client_for(Usuario.Rol.PROFESOR)
         asistencia_otra_asignatura = Asistencia.objects.create(
             asignatura=self.otra_asignatura,
@@ -414,6 +483,7 @@ class RolPermissionsTests(TestCase):
         self.assert_forbidden(response)
         self.assertFalse(AsistenciaEstudiante.objects.exists())
 
+        # Recorre los elementos definidos en el iterable.
         for asignatura, estudiante in (
             (self.asignatura, self.otro_estudiante),
             (self.otra_asignatura, self.otro_estudiante),
@@ -442,6 +512,9 @@ class RolPermissionsTests(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
 
     def test_professor_can_access_records_for_each_assigned_subject(self):
+        """
+        Verifica el comportamiento de: professor can access records for each assigned subject.
+        """
         perfil = self.perfiles[Usuario.Rol.PROFESOR]
         perfil.asignaturas.add(self.otra_asignatura)
         cliente = self.client_for(Usuario.Rol.PROFESOR)
@@ -472,6 +545,9 @@ class RolPermissionsTests(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
 
     def test_admin_can_create_subject_without_students(self):
+        """
+        Verifica el comportamiento de: admin can create subject without students.
+        """
         response = self.client_for(Usuario.Rol.ADMINISTRADOR).post(
             "/asignaturas/",
             {
@@ -487,6 +563,9 @@ class RolPermissionsTests(TestCase):
         self.assertFalse(asignatura.estudiantes.exists())
 
     def test_professor_can_only_manage_students_in_assigned_subject(self):
+        """
+        Verifica el comportamiento de: professor can only manage students in assigned subject.
+        """
         cliente = self.client_for(Usuario.Rol.PROFESOR)
 
         response = cliente.get("/asignaturas/")
@@ -540,6 +619,9 @@ class RolPermissionsTests(TestCase):
         self.assertFalse(self.asignatura.estudiantes.exists())
 
     def test_psychologist_can_create_competencies_and_admin_cannot_manage_users(self):
+        """
+        Verifica el comportamiento de: psychologist can create competencies and admin cannot manage users.
+        """
         cliente = self.client_for(Usuario.Rol.PSICOLOGO)
         tipo = TipoCompetencia.objects.create(nombreTipoCompetencia="Social")
         response = cliente.post(
@@ -555,9 +637,11 @@ class RolPermissionsTests(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
         self.assertTrue(Competencia.objects.filter(pk=response.data["id"]).exists())
 
+        # Recorre los elementos definidos en el iterable.
         for rol in Usuario.Rol.values:
             with self.subTest(rol=rol):
                 client = self.client_for(rol)
+                # Evalua si la condicion definida en esta instruccion se cumple.
                 if rol == Usuario.Rol.CONSULTA:
                     self.assert_forbidden(client.get("/usuarios/"))
                     self.assert_forbidden(
@@ -570,6 +654,9 @@ class RolPermissionsTests(TestCase):
                 )
 
     def test_psychologist_can_manage_competency_types(self):
+        """
+        Verifica el comportamiento de: psychologist can manage competency types.
+        """
         cliente = self.client_for(Usuario.Rol.PSICOLOGO)
         response = cliente.post(
             "/tipo-competencias/",
@@ -600,6 +687,9 @@ class RolPermissionsTests(TestCase):
         self.assertFalse(TipoCompetencia.objects.filter(pk=tipo_id).exists())
 
     def test_authenticated_user_without_role_is_denied(self):
+        """
+        Verifica el comportamiento de: authenticated user without role is denied.
+        """
         usuario = get_user_model().objects.create_user(username="sin-rol")
         client = APIClient()
         client.force_authenticate(user=usuario)
@@ -607,6 +697,9 @@ class RolPermissionsTests(TestCase):
         self.assert_forbidden(client.get("/estudiantes/"))
 
     def test_filter_and_search_controls_respect_route_permissions(self):
+        """
+        Verifica el comportamiento de: filter and search controls respect route permissions.
+        """
         accessible_routes = (
             (Usuario.Rol.ADMINISTRADOR, "/estudiantes/", "rut"),
             (Usuario.Rol.ADMINISTRADOR, "/asignaturas/", "nombre"),
@@ -617,6 +710,7 @@ class RolPermissionsTests(TestCase):
             (Usuario.Rol.PSICOLOGO, "/documentos-estudiante/", "estudiante"),
             (Usuario.Rol.PSICOLOGO, "/competencias/", "tipoCompetencia"),
         )
+        # Recorre los elementos definidos en el iterable.
         for rol, path, filter_field in accessible_routes:
             with self.subTest(rol=rol, path=path):
                 response = self.client_for(rol).get(
@@ -636,6 +730,9 @@ class RolPermissionsTests(TestCase):
         self.assertContains(response, 'name="rut"')
 
     def test_filter_and_search_controls_are_absent_from_root_and_login(self):
+        """
+        Verifica el comportamiento de: filter and search controls are absent from root and login.
+        """
         response = self.client_for(Usuario.Rol.PSICOLOGO).get(
             "/",
             HTTP_ACCEPT="text/html",
@@ -653,6 +750,9 @@ class RolPermissionsTests(TestCase):
         self.assertNotContains(response, 'name="rut"')
 
     def test_filter_and_search_query_params_filter_list_results(self):
+        """
+        Verifica el comportamiento de: filter and search query params filter list results.
+        """
         response = self.client_for(Usuario.Rol.ADMINISTRADOR).get(
             "/estudiantes/?rut=1234567-K&search=Ana"
         )
@@ -661,7 +761,13 @@ class RolPermissionsTests(TestCase):
 
 
 class AsignaturaValidationTests(TestCase):
+    """
+    Agrupa las pruebas de validacion de asignaturas y porcentajes de notas.
+    """
     def asignatura(self, **overrides):
+        """
+        Construye una asignatura con los valores indicados o con datos predeterminados.
+        """
         data = {
             "nombre": "Matemáticas",
             "cantidadNotas": 3,
@@ -671,6 +777,9 @@ class AsignaturaValidationTests(TestCase):
         return Asignatura(**data)
 
     def test_cantidad_notas_must_be_greater_than_zero(self):
+        """
+        Verifica el comportamiento de: cantidad notas must be greater than zero.
+        """
         asignatura = self.asignatura(cantidadNotas=0)
 
         with self.assertRaises(ValidationError) as error:
@@ -682,6 +791,9 @@ class AsignaturaValidationTests(TestCase):
         )
 
     def test_porcentajes_report_each_invalid_combination(self):
+        """
+        Verifica el comportamiento de: porcentajes report each invalid combination.
+        """
         cases = (
             (
                 {"cantidadNotas": 2, "porcentajeNotas": [50, 50, 0]},
@@ -699,6 +811,7 @@ class AsignaturaValidationTests(TestCase):
             ),
         )
 
+        # Recorre los elementos definidos en el iterable.
         for overrides, mensaje in cases:
             with self.subTest(overrides=overrides):
                 with self.assertRaises(ValidationError) as error:
@@ -710,6 +823,9 @@ class AsignaturaValidationTests(TestCase):
                 )
 
     def test_serializer_allows_empty_or_null_students_and_preserves_relation(self):
+        """
+        Verifica el comportamiento de: serializer allows empty or null students and preserves relation.
+        """
         estudiante = Estudiante.objects.create(
             nombres="Ana",
             primerApellido="Pérez",
@@ -743,7 +859,13 @@ class AsignaturaValidationTests(TestCase):
 
 
 class AsistenciaValidationTests(TestCase):
+    """
+    Agrupa las pruebas de validacion y formato de las asistencias.
+    """
     def setUp(self):
+        """
+        Prepara los datos iniciales necesarios para ejecutar cada prueba de la clase.
+        """
         self.asignatura = Asignatura.objects.create(
             nombre="Matemáticas",
             cantidadNotas=1,
@@ -751,6 +873,10 @@ class AsistenciaValidationTests(TestCase):
         )
 
     def test_end_time_must_be_later_than_start_time(self):
+        """
+        Verifica el comportamiento de: end time must be later than start time.
+        """
+        # Recorre los elementos definidos en el iterable.
         for hora_fin in ("08:00:00", "09:00:00"):
             with self.subTest(hora_fin=hora_fin):
                 asistencia = Asistencia(
@@ -771,6 +897,9 @@ class AsistenciaValidationTests(TestCase):
                 )
 
     def test_serializer_accepts_later_end_time_and_rejects_earlier_end_time(self):
+        """
+        Verifica el comportamiento de: serializer accepts later end time and rejects earlier end time.
+        """
         data = {
             "asignatura": self.asignatura.pk,
             "fecha": "2026-11-15",
@@ -791,6 +920,9 @@ class AsistenciaValidationTests(TestCase):
         )
 
     def test_serializer_formats_times_as_twelve_hour_and_accepts_iso_input(self):
+        """
+        Verifica el comportamiento de: serializer formats times as twelve hour and accepts iso input.
+        """
         serializer = AsistenciaSerializer()
         hora_inicio = serializer.fields["horaInicio"]
 
@@ -805,7 +937,13 @@ class AsistenciaValidationTests(TestCase):
 
 
 class EvaluacionesValidationTests(TestCase):
+    """
+    Agrupa las pruebas de validacion de notas y posiciones de evaluaciones.
+    """
     def setUp(self):
+        """
+        Prepara los datos iniciales necesarios para ejecutar cada prueba de la clase.
+        """
         self.estudiante = Estudiante.objects.create(
             nombres="Ana",
             primerApellido="Pérez",
@@ -821,6 +959,9 @@ class EvaluacionesValidationTests(TestCase):
         )
 
     def serializer(self, nota, asignatura=None, numero=1, estudiante=None):
+        """
+        Construye un serializador de evaluacion con los datos y relaciones indicados.
+        """
         return EvaluacionesSerializer(data={
             "asignatura": (asignatura or self.asignatura).pk,
             "estudiante": (estudiante or self.estudiante).pk,
@@ -829,11 +970,16 @@ class EvaluacionesValidationTests(TestCase):
         })
 
     def test_nota_must_be_between_one_and_seven_inclusive(self):
+        """
+        Verifica el comportamiento de: nota must be between one and seven inclusive.
+        """
+        # Recorre los elementos definidos en el iterable.
         for nota in ("1.0", "7.0"):
             with self.subTest(nota=nota):
                 serializer = self.serializer(nota)
                 self.assertTrue(serializer.is_valid(), serializer.errors)
 
+        # Recorre los elementos definidos en el iterable.
         for nota in ("0.0", "0.9", "7.1", "10.0"):
             with self.subTest(nota=nota):
                 serializer = self.serializer(nota)
@@ -844,6 +990,9 @@ class EvaluacionesValidationTests(TestCase):
                 )
 
     def test_model_full_clean_rejects_note_outside_range(self):
+        """
+        Verifica el comportamiento de: model full clean rejects note outside range.
+        """
         evaluacion = Evaluaciones(
             asignatura=self.asignatura,
             estudiante=self.estudiante,
@@ -859,6 +1008,10 @@ class EvaluacionesValidationTests(TestCase):
         )
 
     def test_assignment_note_count_limits_each_student(self):
+        """
+        Verifica el comportamiento de: assignment note count limits each student.
+        """
+        # Recorre los elementos definidos en el iterable.
         for numero, nota in enumerate(("4.0", "5.0", "6.0"), start=1):
             serializer = self.serializer(nota, numero=numero)
             self.assertTrue(serializer.is_valid(), serializer.errors)
@@ -880,6 +1033,9 @@ class EvaluacionesValidationTests(TestCase):
         self.assertTrue(serializer.is_valid(), serializer.errors)
 
     def test_model_full_clean_rejects_excess_evaluations(self):
+        """
+        Verifica el comportamiento de: model full clean rejects excess evaluations.
+        """
         evaluacion = Evaluaciones(
             asignatura=self.asignatura,
             estudiante=self.estudiante,
@@ -895,12 +1051,16 @@ class EvaluacionesValidationTests(TestCase):
         )
 
     def test_editing_existing_evaluation_does_not_consume_another_slot(self):
+        """
+        Verifica el comportamiento de: editing existing evaluation does not consume another slot.
+        """
         evaluacion = Evaluaciones.objects.create(
             asignatura=self.asignatura,
             estudiante=self.estudiante,
             numero=1,
             nota="4.0",
         )
+        # Recorre los elementos definidos en el iterable.
         for numero, nota in enumerate(("5.0", "6.0"), start=2):
             serializer = self.serializer(nota, numero=numero)
             self.assertTrue(serializer.is_valid(), serializer.errors)
@@ -914,6 +1074,10 @@ class EvaluacionesValidationTests(TestCase):
         self.assertTrue(serializer.is_valid(), serializer.errors)
 
     def test_grade_positions_are_unique_per_student_not_per_subject(self):
+        """
+        Verifica el comportamiento de: grade positions are unique per student not per subject.
+        """
+        # Recorre los elementos definidos en el iterable.
         for numero in (1, 2, 3):
             serializer = self.serializer("5.0", numero=numero)
             self.assertTrue(serializer.is_valid(), serializer.errors)
@@ -927,6 +1091,7 @@ class EvaluacionesValidationTests(TestCase):
             apoderado="Juan Soto",
             telefono="912345679",
         )
+        # Recorre los elementos definidos en el iterable.
         for numero in (1, 2, 3):
             serializer = self.serializer(
                 "6.0",
