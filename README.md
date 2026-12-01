@@ -101,6 +101,16 @@ Las operaciones de dominio existentes permanecen en `/estudiantes/`, `/asignatur
 
 La primera cuenta creada cuando la base de datos aún está vacía recibe el rol `administrador`; los registros públicos posteriores reciben `consulta`. Los superusuarios existentes reciben un perfil `administrador` al iniciar sesión en el frontend si todavía no tenían perfil. El CRUD de `/auth/users/` solo admite administradores, actualiza tanto `auth.User` como su perfil `Usuario`, y no permite eliminar superusuarios ni editar/eliminar la cuenta de la sesión actual.
 
+### Ejecutar las pruebas automatizadas
+
+Las apps `prufodis` y `prufodis_usuarios` usan `django.test.TestCase` y el cliente de Django REST Framework. Ejecuta todos los casos con:
+
+```
+python manage.py test prufodis prufodis_usuarios
+```
+
+El runner crea y elimina una base de datos de prueba; no uses una base de datos de producción para ejecutar pruebas. Configura la conexión MySQL de desarrollo de la misma forma que para Django (`prufodis/my.cnf` o las variables `MYSQL_HOST`, `MYSQL_DATABASE`, `MYSQL_USER` y `MYSQL_PASSWORD`). Las pruebas verifican validaciones de campos y límites, relaciones y archivos, operaciones de los endpoints, sesiones/CSRF, y permisos por rol y asignatura; también cubren entradas inválidas y las denegaciones esperadas.
+
 #### Recuperar un superusuario sin Render Shell
 
 Usa este procedimiento solo si una consulta a `auth_user` confirma que no existe ningún superusuario en la base de producción. Despliega primero este backend y configura el **Build Command** de Render como `pip install -r requirements.txt && python manage.py collectstatic --no-input`.

@@ -31,7 +31,7 @@ class EstudianteSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         if validated_data.get("fotografia") is None:
-            validated_data.pop("fotografia")
+            validated_data.pop("fotografia", None)
         return super().create(validated_data)
 
     def update(self, instance, validated_data):
@@ -201,6 +201,7 @@ class EvaluacionesSerializer(serializers.ModelSerializer):
     class Meta:
         model = Evaluaciones
         fields = '__all__'
+        validators = []
 
     def validate(self, attrs):
         evaluacion = self.instance or Evaluaciones()

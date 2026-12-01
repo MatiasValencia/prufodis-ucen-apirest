@@ -10,6 +10,12 @@ from .models import Usuario
 from .serializers import UsuarioSerializer
 
 
+@override_settings(STORAGES={
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+})
 class UsuarioTests(TestCase):
     def setUp(self):
         self.asignatura = Asignatura.objects.create(
@@ -276,6 +282,67 @@ class SessionAuthApiTests(TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertFalse(get_user_model().objects.filter(is_superuser=True).exists())
 
+    def test_registration_rejects_malformed_duplicate_and_weak_credentials(self):
+        response = self.client.post(
+            "/auth/register/",
+            data="{invalid json",
+            content_type="application/json",
+            **self.headers,
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(get_user_model().objects.count(), 0)
+
+        for data in (
+            {"email": "not-an-email", "password": "unrelated-strong-password-4!"},
+            {"email": "person@example.com", "password": "short"},
+        ):
+            with self.subTest(data=data):
+                response = self.post_json("/auth/register/", data)
+                self.assertEqual(response.status_code, 400)
+        self.assertEqual(get_user_model().objects.count(), 0)
+
+        existing = get_user_model().objects.create_user(
+            username="existing",
+            email="person@example.com",
+            password="test-password",
+        )
+        Usuario.objects.create(usuario=existing, rol=Usuario.Rol.CONSULTA)
+        response = self.post_json(
+            "/auth/register/",
+            {
+                "email": "PERSON@example.com",
+                "password": "another-strong-password-5!",
+            },
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(get_user_model().objects.count(), 1)
+
+    def test_login_reports_invalid_credentials_and_accounts_without_profile(self):
+        response = self.post_json(
+            "/auth/login/",
+            {"email": "missing@example.com", "password": "test-password"},
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(self.client.get("/auth/me/").status_code, 401)
+
+        user = get_user_model().objects.create_user(
+            username="no-profile",
+            email="no-profile@example.com",
+            password="test-password",
+        )
+        response = self.post_json(
+            "/auth/login/",
+            {"email": user.email, "password": "wrong-password"},
+        )
+        self.assertEqual(response.status_code, 401)
+
+        response = self.post_json(
+            "/auth/login/",
+            {"email": user.email, "password": "test-password"},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.client.post("/auth/logout/", **self.headers).status_code, 200)
+
     def test_first_public_account_is_admin_and_subsequent_accounts_are_consulta(self):
         response = self.post_json(
             "/auth/register/",
@@ -302,6 +369,7 @@ class SessionAuthApiTests(TestCase):
             {
                 "email": "consulta@example.com",
                 "password": "another-strong-password-5!",
+                "role": Usuario.Rol.ADMINISTRADOR,
             },
         )
         self.assertEqual(response.status_code, 201)
@@ -496,6 +564,44 @@ class SessionAuthApiTests(TestCase):
         user.refresh_from_db()
         self.assertTrue(user.check_password("another-strong-password-5!"))
         self.assertEqual(self.client.get("/auth/me/").status_code, 200)
+
+    def test_profile_update_rejects_duplicate_email_and_name_over_limit(self):
+        user = get_user_model().objects.create_user(
+            username="user",
+            email="user@example.com",
+            password="current-password",
+        )
+        other_user = get_user_model().objects.create_user(
+            username="other",
+            email="other@example.com",
+            password="test-password",
+        )
+        Usuario.objects.create(usuario=user, rol=Usuario.Rol.CONSULTA)
+        Usuario.objects.create(usuario=other_user, rol=Usuario.Rol.CONSULTA)
+        self.client.force_login(user)
+
+        response = self.post_json(
+            "/auth/profile/",
+            {
+                "email": "OTHER@example.com",
+                "firstName": "Name",
+                "lastName": "Surname",
+            },
+        )
+        self.assertEqual(response.status_code, 409)
+
+        response = self.post_json(
+            "/auth/profile/",
+            {
+                "email": user.email,
+                "firstName": "N" * 151,
+                "lastName": "Surname",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        user.refresh_from_db()
+        self.assertEqual(user.first_name, "")
+        self.assertEqual(user.email, "user@example.com")
 
     def test_consulta_role_can_read_but_cannot_write(self):
         user = get_user_model().objects.create_user(
