@@ -341,6 +341,7 @@ class DomainApiTests(TestCase):
                     "/documentos-asignatura/",
                     {
                         "asignatura": self.asignatura.pk,
+                        "nombre": "Material de clase",
                         "archivo": SimpleUploadedFile(
                             "material.pdf",
                             b"contenido",
@@ -350,6 +351,7 @@ class DomainApiTests(TestCase):
                     format="multipart",
                 )
                 self.assertEqual(response.status_code, 201, response.data)
+                self.assertEqual(response.data["nombre"], "Material de clase")
                 documento = DocumentoAsignatura.objects.get(pk=response.data["id"])
                 self.assertTrue(documento.archivo.storage.exists(documento.archivo.name))
 
@@ -357,6 +359,7 @@ class DomainApiTests(TestCase):
                     "/documentos-asignatura/",
                     {
                         "asignatura": self.asignatura.pk,
+                        "nombre": "Script",
                         "archivo": SimpleUploadedFile("script.exe", b"no permitido"),
                     },
                     format="multipart",
@@ -373,6 +376,7 @@ class DomainApiTests(TestCase):
                     "/documentos-asignatura/",
                     {
                         "asignatura": another_subject.pk,
+                        "nombre": "Otro material",
                         "archivo": SimpleUploadedFile("otro.pdf", b"contenido"),
                     },
                     format="multipart",

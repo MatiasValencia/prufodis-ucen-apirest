@@ -1,3 +1,6 @@
+import mimetypes
+
+from django.http import FileResponse
 from .models import *
 from .serializers import *
 from rest_framework import viewsets
@@ -5,13 +8,15 @@ from rest_framework.exceptions import (
     PermissionDenied,
     ValidationError as APIValidationError,
 )
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import BasePermission, IsAuthenticated, SAFE_METHODS
 from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.decorators import action
 from prufodis_usuarios.models import Usuario
 from prufodis_usuarios.permissions import (
     AsignaturaPermission,
     PERMISSION_DENIED_MESSAGE,
     RolRequiredPermission,
+    get_user_profile,
 )
 
 
@@ -143,22 +148,42 @@ class AsignaturaViewSet(RolViewSet):
         return super().update(request, *args, **kwargs)
 
 
+class DocumentoAsignaturaPermission(BasePermission):
+    def has_permission(self, request, view):
+        if not request.user.is_authenticated:
+            return False
+
+        perfil = get_user_profile(request.user)
+        if perfil is None:
+            raise PermissionDenied(PERMISSION_DENIED_MESSAGE)
+
+        request.usuario_perfil = perfil
+        if request.method in SAFE_METHODS:
+            return True
+        if perfil.rol != Usuario.Rol.PROFESOR:
+            raise PermissionDenied(PERMISSION_DENIED_MESSAGE)
+        return True
+
+    def has_object_permission(self, request, view, obj):
+        if request.method in SAFE_METHODS:
+            return True
+        if not request.usuario_perfil.asignaturas.filter(
+            pk=obj.asignatura_id
+        ).exists():
+            raise PermissionDenied(PERMISSION_DENIED_MESSAGE)
+        return True
+
+
 class DocumentoAsignaturaViewSet(ProfesorAsignaturaViewSet):
     queryset = DocumentoAsignatura.objects.all()
     serializer_class = DocumentoAsignaturaSerializer
+    permission_classes = [IsAuthenticated, DocumentoAsignaturaPermission]
     parser_classes = [MultiPartParser, FormParser]
-    read_roles = (
-        Usuario.Rol.ADMINISTRADOR,
-        Usuario.Rol.PROFESOR,
-        Usuario.Rol.PSICOLOGO,
-    )
     filterset_fields = ("asignatura", "fechaSubida")
-    search_fields = ("archivo", "asignatura__nombre")
+    search_fields = ("nombre", "archivo", "asignatura__nombre")
 
     def get_queryset(self):
-        queryset = super().get_queryset().filter(
-            asignatura_id__in=self.get_asignatura_ids()
-        )
+        queryset = super().get_queryset()
         if self.action != "list":
             return super().get_queryset()
 
@@ -186,6 +211,18 @@ class DocumentoAsignaturaViewSet(ProfesorAsignaturaViewSet):
         return self.request.usuario_perfil.asignaturas.filter(
             pk=obj.asignatura_id
         ).exists()
+
+    @action(detail=True, methods=["get"], url_path="descargar")
+    def descargar(self, request, pk=None):
+        recurso = self.get_object()
+        filename = recurso.archivo.name.rsplit("/", 1)[-1]
+        content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        return FileResponse(
+            recurso.archivo.open("rb"),
+            as_attachment=True,
+            filename=filename,
+            content_type=content_type,
+        )
 
 
 class AsistenciaViewSet(ProfesorAsignaturaViewSet):

@@ -53,6 +53,7 @@ class DocumentoEstudianteSerializer(serializers.ModelSerializer):
 
 
 class AsignaturaSerializer(serializers.ModelSerializer):
+    profesores = serializers.SerializerMethodField()
     estudiantes = serializers.PrimaryKeyRelatedField(
         many=True,
         queryset=Estudiante.objects.all(),
@@ -62,6 +63,19 @@ class AsignaturaSerializer(serializers.ModelSerializer):
     class Meta:
         model = Asignatura
         fields = '__all__'
+        read_only_fields = ("profesores",)
+
+    def get_profesores(self, asignatura):
+        return [
+            {
+                "id": perfil.usuario_id,
+                "nombre": (
+                    perfil.usuario.get_full_name()
+                    or perfil.usuario.username
+                ),
+            }
+            for perfil in asignatura.profesores.select_related("usuario").all()
+        ]
 
     def to_internal_value(self, data):
         if (
@@ -87,6 +101,8 @@ class AsignaturaSerializer(serializers.ModelSerializer):
         return attrs
 
 class DocumentoAsignaturaSerializer(serializers.ModelSerializer):
+    nombre = serializers.CharField(max_length=150, required=True)
+
     class Meta:
         model = DocumentoAsignatura
         fields = "__all__"

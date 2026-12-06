@@ -14,6 +14,7 @@ from .models import (
     AsistenciaEstudiante,
     Competencia,
     DocumentoEstudiante,
+    DocumentoAsignatura,
     Estudiante,
     Evaluaciones,
     REQUIRED_FIELD_ERROR,
@@ -410,6 +411,7 @@ class RolPermissionsTests(TestCase):
             "/asistencia/",
             "/asistencia-estudiante/",
             "/evaluaciones/",
+            "/documentos-asignatura/",
             "/tipo-competencias/",
             "/competencias/",
         ):
@@ -419,7 +421,6 @@ class RolPermissionsTests(TestCase):
         # Recorre los elementos definidos en el iterable.
         for path in (
             "/documentos-estudiante/",
-            "/documentos-asignatura/",
             "/usuarios/",
         ):
             with self.subTest(path=path):
@@ -439,6 +440,95 @@ class RolPermissionsTests(TestCase):
                 format="json",
             )
         )
+
+    def test_all_roles_can_download_resources_but_only_assigned_professors_manage_them(self):
+        with tempfile.TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                resource = DocumentoAsignatura.objects.create(
+                    asignatura=self.otra_asignatura,
+                    nombre="Guía de historia",
+                    archivo=SimpleUploadedFile("guia.pdf", b"contenido"),
+                )
+
+                for role in Usuario.Rol.values:
+                    client = self.client_for(role)
+                    response = client.get(
+                        "/documentos-asignatura/",
+                        {"asignatura": self.otra_asignatura.pk},
+                    )
+                    self.assertEqual(response.status_code, 200, response.data)
+                    self.assertEqual(response.data[0]["nombre"], "Guía de historia")
+
+                    download = client.get(
+                        f"/documentos-asignatura/{resource.pk}/descargar/"
+                    )
+                    self.assertEqual(download.status_code, 200)
+                    self.assertIn("attachment", download["Content-Disposition"])
+
+                professor = self.client_for(Usuario.Rol.PROFESOR)
+                self.assert_forbidden(
+                    professor.patch(
+                        f"/documentos-asignatura/{resource.pk}/",
+                        {"nombre": "No autorizado"},
+                        format="multipart",
+                    )
+                )
+                self.assert_forbidden(
+                    professor.delete(f"/documentos-asignatura/{resource.pk}/")
+                )
+
+                response = professor.post(
+                    "/documentos-asignatura/",
+                    {
+                        "asignatura": self.asignatura.pk,
+                        "nombre": "Apuntes",
+                        "archivo": SimpleUploadedFile("apuntes.docx", b"contenido"),
+                    },
+                    format="multipart",
+                )
+                self.assertEqual(response.status_code, 201, response.data)
+                self.assertEqual(response.data["nombre"], "Apuntes")
+                resource_id = response.data["id"]
+
+                response = professor.patch(
+                    f"/documentos-asignatura/{resource_id}/",
+                    {"nombre": "Apuntes actualizados"},
+                    format="multipart",
+                )
+                self.assertEqual(response.status_code, 200, response.data)
+                self.assertEqual(response.data["nombre"], "Apuntes actualizados")
+
+                response = professor.delete(
+                    f"/documentos-asignatura/{resource_id}/"
+                )
+                self.assertEqual(response.status_code, 204)
+
+    def test_assignment_resource_requires_name_and_a_supported_document_extension(self):
+        professor = self.client_for(Usuario.Rol.PROFESOR)
+        url = "/documentos-asignatura/"
+
+        missing_name = professor.post(
+            url,
+            {
+                "asignatura": self.asignatura.pk,
+                "archivo": SimpleUploadedFile("guia.pdf", b"contenido"),
+            },
+            format="multipart",
+        )
+        self.assertEqual(missing_name.status_code, 400)
+        self.assertIn("nombre", missing_name.data)
+
+        unsupported_file = professor.post(
+            url,
+            {
+                "asignatura": self.asignatura.pk,
+                "nombre": "Programa",
+                "archivo": SimpleUploadedFile("programa.exe", b"no permitido"),
+            },
+            format="multipart",
+        )
+        self.assertEqual(unsupported_file.status_code, 400)
+        self.assertIn("archivo", unsupported_file.data)
 
     def test_professor_can_only_read_and_write_assigned_subject_records(self):
         """
