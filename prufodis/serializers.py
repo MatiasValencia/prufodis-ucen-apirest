@@ -47,9 +47,21 @@ class EstudianteSerializer(serializers.ModelSerializer):
 
 
 class DocumentoEstudianteSerializer(serializers.ModelSerializer):
+    nombre = serializers.CharField(max_length=150, required=True, allow_blank=False)
+    archivo = serializers.FileField(
+        use_url=False,
+        max_length=100,
+        validators=DocumentoEstudiante._meta.get_field("archivo").validators,
+    )
+
     class Meta:
         model = DocumentoEstudiante
         fields = "__all__"
+
+    def to_representation(self, instance):
+        representation = super().to_representation(instance)
+        representation["archivo"] = instance.archivo.name.rsplit("/", 1)[-1]
+        return representation
 
 
 class AsignaturaSerializer(serializers.ModelSerializer):

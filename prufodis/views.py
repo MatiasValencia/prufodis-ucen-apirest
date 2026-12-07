@@ -86,23 +86,41 @@ class EstudianteViewSet(RolViewSet):
     )
 
 
+class DocumentoEstudiantePermission(BasePermission):
+    write_roles = (Usuario.Rol.ADMINISTRADOR, Usuario.Rol.PSICOLOGO)
+
+    def has_permission(self, request, view):
+        if not request.user.is_authenticated:
+            return False
+
+        perfil = get_user_profile(request.user)
+        if perfil is None:
+            raise PermissionDenied(PERMISSION_DENIED_MESSAGE)
+
+        request.usuario_perfil = perfil
+        if request.method in SAFE_METHODS or perfil.rol in self.write_roles:
+            return True
+        raise PermissionDenied(PERMISSION_DENIED_MESSAGE)
+
+    def has_object_permission(self, request, view, obj):
+        if request.method in SAFE_METHODS or request.usuario_perfil.rol in self.write_roles:
+            return True
+        raise PermissionDenied(PERMISSION_DENIED_MESSAGE)
+
+
 class DocumentoEstudianteViewSet(RolViewSet):
     queryset = DocumentoEstudiante.objects.all()
     serializer_class = DocumentoEstudianteSerializer
     parser_classes = [MultiPartParser, FormParser]
-    required_role = Usuario.Rol.PSICOLOGO
-    read_roles = (
-        Usuario.Rol.ADMINISTRADOR,
-        Usuario.Rol.PROFESOR,
-        Usuario.Rol.PSICOLOGO,
-    )
-    filterset_fields = ("estudiante", "fechaSubida")
+    permission_classes = [IsAuthenticated, DocumentoEstudiantePermission]
     search_fields = (
+        "nombre",
         "archivo",
         "estudiante__nombres",
         "estudiante__primerApellido",
         "estudiante__segundoApellido",
     )
+    filterset_fields = ("estudiante", "fechaSubida")
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -118,6 +136,18 @@ class DocumentoEstudianteViewSet(RolViewSet):
             }) from error
 
         return queryset.filter(estudiante_id=estudiante_id)
+
+    @action(detail=True, methods=["get"], url_path="descargar")
+    def descargar(self, request, pk=None):
+        documento = self.get_object()
+        filename = documento.archivo.name.rsplit("/", 1)[-1]
+        content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        return FileResponse(
+            documento.archivo.open("rb"),
+            as_attachment=True,
+            filename=filename,
+            content_type=content_type,
+        )
 
 
 class AsignaturaViewSet(RolViewSet):

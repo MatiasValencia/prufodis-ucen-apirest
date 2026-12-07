@@ -209,6 +209,7 @@ class DocumentoEstudianteTests(TestCase):
                     "/documentos-estudiante/",
                     {
                         "estudiante": self.estudiante.pk,
+                        "nombre": "Informe de discapacidad",
                         "archivo": SimpleUploadedFile(
                             "informe.pdf",
                             b"contenido del informe",
@@ -221,8 +222,10 @@ class DocumentoEstudianteTests(TestCase):
                 self.assertEqual(response.status_code, 201, response.data)
                 documento = DocumentoEstudiante.objects.get(pk=response.data["id"])
                 self.assertEqual(documento.estudiante, self.estudiante)
+                self.assertEqual(documento.nombre, "Informe de discapacidad")
                 self.assertTrue(documento.archivo.storage.exists(documento.archivo.name))
-                self.assertEqual(response.data["archivo"].split("/")[-1], "informe.pdf")
+                self.assertEqual(response.data["archivo"], "informe.pdf")
+                self.assertNotIn("/media/", response.data["archivo"])
 
                 listado = self.client.get(
                     "/documentos-estudiante/",
@@ -231,6 +234,34 @@ class DocumentoEstudianteTests(TestCase):
                 self.assertEqual(listado.status_code, 200)
                 self.assertEqual([item["id"] for item in listado.data], [documento.pk])
 
+                descarga = self.client.get(
+                    f"/documentos-estudiante/{documento.pk}/descargar/"
+                )
+                self.assertEqual(descarga.status_code, 200)
+                self.assertIn("attachment", descarga["Content-Disposition"])
+                self.assertEqual(b"".join(descarga.streaming_content), b"contenido del informe")
+
+    def test_api_requires_document_name_and_file(self):
+        response = self.client.post(
+            "/documentos-estudiante/",
+            {"estudiante": self.estudiante.pk, "nombre": "Informe"},
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("archivo", response.data)
+
+        response = self.client.post(
+            "/documentos-estudiante/",
+            {
+                "estudiante": self.estudiante.pk,
+                "nombre": "   ",
+                "archivo": SimpleUploadedFile("informe.pdf", b"contenido"),
+            },
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("nombre", response.data)
+
     def test_serializer_rejects_unsupported_file_extensions(self):
         """
         Verifica el comportamiento de: serializer rejects unsupported file extensions.
@@ -238,6 +269,7 @@ class DocumentoEstudianteTests(TestCase):
         serializer = DocumentoEstudianteSerializer(
             data={
                 "estudiante": self.estudiante.pk,
+                "nombre": "Documento",
                 "archivo": SimpleUploadedFile("programa.exe", b"no permitido"),
             }
         )
@@ -331,7 +363,6 @@ class RolPermissionsTests(TestCase):
                 Usuario.Rol.ADMINISTRADOR,
                 ("/estudiantes/", "/asignaturas/"),
                 (
-                    "/documentos-estudiante/",
                     "/documentos-asignatura/",
                     "/asistencia/",
                     "/asistencia-estudiante/",
@@ -352,7 +383,6 @@ class RolPermissionsTests(TestCase):
                 ),
                 (
                     "/estudiantes/",
-                    "/documentos-estudiante/",
                     "/tipo-competencias/",
                     "/competencias/",
                     "/usuarios/",
@@ -361,7 +391,7 @@ class RolPermissionsTests(TestCase):
             (
                 Usuario.Rol.PSICOLOGO,
                 (
-                    "/documentos-estudiante/",
+
                     "/tipo-competencias/",
                     "/competencias/",
                 ),
@@ -412,6 +442,7 @@ class RolPermissionsTests(TestCase):
             "/asistencia-estudiante/",
             "/evaluaciones/",
             "/documentos-asignatura/",
+            "/documentos-estudiante/",
             "/tipo-competencias/",
             "/competencias/",
         ):
@@ -419,10 +450,7 @@ class RolPermissionsTests(TestCase):
                 self.assertEqual(client.get(path).status_code, 200)
 
         # Recorre los elementos definidos en el iterable.
-        for path in (
-            "/documentos-estudiante/",
-            "/usuarios/",
-        ):
+        for path in ("/usuarios/",):
             with self.subTest(path=path):
                 self.assert_forbidden(client.get(path))
 
@@ -440,6 +468,68 @@ class RolPermissionsTests(TestCase):
                 format="json",
             )
         )
+
+    def test_only_admin_and_psychologist_can_manage_student_documents(self):
+        with tempfile.TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                documento = DocumentoEstudiante.objects.create(
+                    estudiante=self.estudiante,
+                    nombre="Expediente",
+                    archivo=SimpleUploadedFile("informe.pdf", b"contenido"),
+                )
+
+                for role in Usuario.Rol.values:
+                    client = self.client_for(role)
+                    listing = client.get(
+                        "/documentos-estudiante/",
+                        {"estudiante": self.estudiante.pk},
+                    )
+                    self.assertEqual(listing.status_code, 200, listing.data)
+                    download = client.get(
+                        f"/documentos-estudiante/{documento.pk}/descargar/"
+                    )
+                    self.assertEqual(download.status_code, 200, role)
+
+                    if role in (
+                        Usuario.Rol.ADMINISTRADOR,
+                        Usuario.Rol.PSICOLOGO,
+                    ):
+                        response = client.patch(
+                            f"/documentos-estudiante/{documento.pk}/",
+                            {"nombre": "Expediente actualizado"},
+                            format="multipart",
+                        )
+                        self.assertEqual(response.status_code, 200, response.data)
+                        created = client.post(
+                            "/documentos-estudiante/",
+                            {
+                                "estudiante": self.estudiante.pk,
+                                "nombre": "Nuevo expediente",
+                                "archivo": SimpleUploadedFile(
+                                    "nuevo.pdf",
+                                    b"nuevo contenido",
+                                ),
+                            },
+                            format="multipart",
+                        )
+                        self.assertEqual(created.status_code, 201, created.data)
+                        deleted = client.delete(
+                            f"/documentos-estudiante/{created.data['id']}/"
+                        )
+                        self.assertEqual(deleted.status_code, 204, deleted.data)
+                    else:
+                        self.assert_forbidden(
+                            client.patch(
+                                f"/documentos-estudiante/{documento.pk}/",
+                                {"nombre": "No autorizado"},
+                                format="multipart",
+                            )
+                        )
+                        self.assert_forbidden(
+                            client.delete(
+                                f"/documentos-estudiante/{documento.pk}/"
+                            )
+                        )
 
     def test_all_roles_can_download_resources_but_only_assigned_professors_manage_them(self):
         with tempfile.TemporaryDirectory() as media_root:

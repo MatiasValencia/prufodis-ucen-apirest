@@ -80,6 +80,7 @@ class DocumentoEstudiante(models.Model):
         on_delete=models.CASCADE,
         related_name="documentos",
     )
+    nombre = models.CharField(max_length=150, blank=True, default="")
     archivo = models.FileField(
         upload_to="antecedentes_estudiantes/",
         validators=[
